@@ -1,5 +1,25 @@
 {
-  "plugins": [
-    "expo-barcode-scanner"
-  ]
+  "expo": {
+    "name": "VoyBus",
+    "slug": "voybus",
+    "scheme": "voybus",
+    "plugins": [
+      "expo-web-browser"
+    ],
+    "android": {
+      "package": "com.voybus.app",
+      "config": {
+        "googleMaps": {
+          "apiKey": "AIzaSyAZveRqyTlPzkYNbiUBlBy4dI-6ebKiR1Q"
+        }
+      }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "d18047a0-dc53-48b6-b2f8-38500aca56be"
+      }
+    }
+  }
 }
+
+

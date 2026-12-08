@@ -13,21 +13,48 @@ const User = sequelize.define('Usuario', {
     allowNull: false
   },
 
+  alias: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+    unique: true
+  },
+
+  foto_url: {
+    type: DataTypes.TEXT,
+    allowNull: true
+  },
+
   correo: {
     type: DataTypes.TEXT,
     allowNull: false,
     unique: true
   },
 
+  correo_pendiente: {
+    type: DataTypes.TEXT,
+    allowNull: true
+  },
+
+  codigo_verificacion_correo: {
+    type: DataTypes.TEXT,
+    allowNull: true
+  },
+
   telefono: {
     type: DataTypes.TEXT,
-    allowNull: false,
+    allowNull: true,
     unique: true
   },
 
   password_hash: {
     type: DataTypes.TEXT,
-    allowNull: false
+    allowNull: true
+  },
+
+  proveedor: {
+    type: DataTypes.TEXT,
+    allowNull: false,
+    defaultValue: 'local'
   },
 
   rol: {

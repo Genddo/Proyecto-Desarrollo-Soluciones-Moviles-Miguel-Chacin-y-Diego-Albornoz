@@ -8,9 +8,7 @@ import {
   View,
 } from 'react-native';
 
-import MapView, {
-  Marker,
-} from 'react-native-maps';
+import LeafletMapView from '../components/LeafletMapView';
 
 import api from '../services/api';
 import { COLORS } from '../theme/colors';
@@ -173,49 +171,43 @@ export default function VehiclesMapScreen() {
       );
   }, [vehicles]);
 
-  const region = useMemo(() => {
+  const mapCenter = useMemo(() => {
     if (normalizedVehicles.length === 0) {
       return {
         latitude: -23.6509,
         longitude: -70.3975,
-        latitudeDelta: 0.15,
-        longitudeDelta: 0.15,
       };
     }
 
-    const latitudes =
-      normalizedVehicles.map(
-        (item) => item.latitude
-      );
-
-    const longitudes =
-      normalizedVehicles.map(
-        (item) => item.longitude
-      );
+    const latitudes = normalizedVehicles.map(
+      (item) => item.latitude
+    );
+    const longitudes = normalizedVehicles.map(
+      (item) => item.longitude
+    );
 
     const minLat = Math.min(...latitudes);
     const maxLat = Math.max(...latitudes);
-
     const minLng = Math.min(...longitudes);
     const maxLng = Math.max(...longitudes);
 
     return {
-      latitude:
-        (minLat + maxLat) / 2,
-
-      longitude:
-        (minLng + maxLng) / 2,
-
-      latitudeDelta: Math.max(
-        maxLat - minLat + 0.04,
-        0.06
-      ),
-
-      longitudeDelta: Math.max(
-        maxLng - minLng + 0.04,
-        0.06
-      ),
+      latitude: (minLat + maxLat) / 2,
+      longitude: (minLng + maxLng) / 2,
     };
+  }, [normalizedVehicles]);
+
+  const mapMarkers = useMemo(() => {
+    return normalizedVehicles.map((vehicle) => ({
+      id: String(vehicle.id),
+      latitude: vehicle.latitude,
+      longitude: vehicle.longitude,
+      title: vehicle.identifier,
+      description: `${vehicle.lineCode} ${vehicle.lineName}${
+        vehicle.direction ? ` · ${vehicle.direction}` : ''
+      }`,
+      color: vehicle.lineColor || COLORS.primary,
+    }));
   }, [normalizedVehicles]);
 
   const formatDate = (value) => {
@@ -324,34 +316,14 @@ export default function VehiclesMapScreen() {
         </View>
       ) : (
         <>
-          <MapView
-            key={
-              selectedLine === null
-                ? 'all'
-                : String(selectedLine)
-            }
-            style={styles.map}
-            initialRegion={region}
-          >
-            {normalizedVehicles.map(
-              (vehicle) => (
-                <Marker
-                  key={String(vehicle.id)}
-                  coordinate={{
-                    latitude:
-                      vehicle.latitude,
-                    longitude:
-                      vehicle.longitude,
-                  }}
-                  title={vehicle.identifier}
-                  description={`${vehicle.lineCode} ${vehicle.lineName} - ${vehicle.direction}`}
-                  pinColor={
-                    vehicle.lineColor
-                  }
-                />
-              )
-            )}
-          </MapView>
+          <View style={styles.mapWrapper}>
+            <LeafletMapView
+              latitude={mapCenter.latitude}
+              longitude={mapCenter.longitude}
+              zoom={13}
+              markers={mapMarkers}
+            />
+          </View>
 
           <ScrollView
             style={styles.vehicleList}
@@ -465,10 +437,12 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
 
-  map: {
+  mapWrapper: {
     height: 390,
     marginHorizontal: 15,
     borderRadius: 14,
+    overflow: 'hidden',
+    position: 'relative',
   },
 
   vehicleList: {

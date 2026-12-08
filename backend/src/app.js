@@ -4,6 +4,7 @@ const cors = require('cors');
 const tripRoutes = require('./routes/trip.routes');
 const passengerTripRoutes = require('./routes/passengerTrip.routes');
 const authRoutes = require('./routes/auth.routes');
+const historyRoutes = require('./routes/history.routes');
 const redRoutes = require('./routes/red.routes');
 const favoriteRoutes = require('./routes/favorite.routes');
 
@@ -25,6 +26,7 @@ const createApp = () => {
   app.use('/api/trips', tripRoutes);
   app.use('/api/passenger', passengerTripRoutes);
   app.use('/api/auth', authRoutes);
+  app.use('/api/history', historyRoutes);
 
   // Favoritos protegidos mediante JWT.
   app.use('/api/red/favorites', favoriteRoutes);

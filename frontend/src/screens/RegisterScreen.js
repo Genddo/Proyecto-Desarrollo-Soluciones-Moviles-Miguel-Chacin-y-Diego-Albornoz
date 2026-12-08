@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -11,9 +11,22 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as WebBrowser from 'expo-web-browser';
+import { ResponseType, useAuthRequest } from 'expo-auth-session';
 
 import api from '../services/api';
 import { COLORS } from '../theme/colors';
+
+WebBrowser.maybeCompleteAuthSession();
+
+const GOOGLE_REDIRECT_URI = 'https://auth.expo.io/@genddo/voybus';
+
+const GOOGLE_DISCOVERY = {
+  authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
+  tokenEndpoint: 'https://oauth2.googleapis.com/token',
+  revocationEndpoint: 'https://oauth2.googleapis.com/revoke',
+};
 
 export default function RegisterScreen({ navigation }) {
   const [nombre, setNombre] = useState('');
@@ -25,6 +38,100 @@ export default function RegisterScreen({ navigation }) {
   const [mostrarPassword, setMostrarPassword] = useState(false);
   const [aceptaTerminos, setAceptaTerminos] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  const [request, response, promptAsync] = useAuthRequest(
+    {
+      clientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
+      redirectUri: GOOGLE_REDIRECT_URI,
+      responseType: ResponseType.Token,
+      usePKCE: false,
+      scopes: ['profile', 'email'],
+      extraParams: {
+        include_granted_scopes: 'true',
+      },
+    },
+    GOOGLE_DISCOVERY
+  );
+
+  useEffect(() => {
+    if (request?.redirectUri) {
+      console.log('REDIRECT URI:', request.redirectUri);
+    }
+  }, [request]);
+
+  useEffect(() => {
+    if (!response) return;
+
+    console.log('GOOGLE RESPONSE:', JSON.stringify(response, null, 2));
+
+    if (response.type === 'success') {
+      const accessToken =
+        response.authentication?.accessToken ||
+        response.params?.access_token;
+
+      if (accessToken) {
+        handleGoogleBackendRegister(accessToken);
+      } else {
+        Alert.alert(
+          'Error con Google',
+          'No se obtuvo un token de acceso válido desde Google.'
+        );
+      }
+    } else if (response.type === 'error') {
+      Alert.alert(
+        'Error con Google',
+        response.error?.message ||
+          response.params?.error_description ||
+          'No se pudo completar el registro con Google.'
+      );
+    }
+  }, [response]);
+
+  const handleGoogleBackendRegister = async (accessToken) => {
+    try {
+      setLoading(true);
+
+      const res = await api.post('/auth/google', { accessToken });
+      const { token, user, isNewUser } = res.data.data;
+
+      await AsyncStorage.setItem('voybus_token', token);
+      await AsyncStorage.setItem('voybus_user', JSON.stringify(user));
+
+      Alert.alert(
+        isNewUser ? 'Cuenta creada con Google' : 'Bienvenido de nuevo',
+        `Sesión iniciada como ${user.nombre} (${user.correo}).`,
+        [
+          {
+            text: 'Continuar',
+            onPress: () => {
+              navigation.reset({
+                index: 0,
+                routes: [{ name: 'Home' }],
+              });
+            },
+          },
+        ]
+      );
+    } catch (error) {
+      const message =
+        error.response?.data?.message ||
+        'No se pudo completar el registro con Google.';
+      Alert.alert('Error con Google', message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handlePressGoogle = () => {
+    if (!aceptaTerminos) {
+      Alert.alert(
+        'Términos y privacidad',
+        'Debes aceptar los términos y la política de privacidad antes de registrarte con Google.'
+      );
+      return;
+    }
+    promptAsync();
+  };
 
   const validarPassword = (value) => {
     const regex =
@@ -45,10 +152,7 @@ export default function RegisterScreen({ navigation }) {
       !password ||
       !confirmPassword
     ) {
-      Alert.alert(
-        'Datos incompletos',
-        'Completa todos los campos.'
-      );
+      Alert.alert('Datos incompletos', 'Completa todos los campos.');
       return;
     }
 
@@ -104,10 +208,7 @@ export default function RegisterScreen({ navigation }) {
         error.response?.data?.message ||
         'No se pudo conectar con el servidor. Intenta nuevamente.';
 
-      Alert.alert(
-        'No se pudo crear la cuenta',
-        message
-      );
+      Alert.alert('No se pudo crear la cuenta', message);
     } finally {
       setLoading(false);
     }
@@ -124,22 +225,14 @@ export default function RegisterScreen({ navigation }) {
       >
         <View style={styles.header}>
           <Text style={styles.brand}>VoyBus</Text>
-
-          <Text style={styles.title}>
-            Crear cuenta
-          </Text>
-
+          <Text style={styles.title}>Crear cuenta</Text>
           <Text style={styles.subtitle}>
-            Regístrate como pasajero para acceder a las
-            funciones personalizadas de VoyBus.
+            Regístrate como pasajero para acceder a las funciones personalizadas de VoyBus.
           </Text>
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.label}>
-            Nombre
-          </Text>
-
+          <Text style={styles.label}>Nombre</Text>
           <TextInput
             style={styles.input}
             value={nombre}
@@ -149,10 +242,7 @@ export default function RegisterScreen({ navigation }) {
             autoCapitalize="words"
           />
 
-          <Text style={styles.label}>
-            Correo electrónico
-          </Text>
-
+          <Text style={styles.label}>Correo electrónico</Text>
           <TextInput
             style={styles.input}
             value={correo}
@@ -164,10 +254,7 @@ export default function RegisterScreen({ navigation }) {
             autoCorrect={false}
           />
 
-          <Text style={styles.label}>
-            Teléfono
-          </Text>
-
+          <Text style={styles.label}>Teléfono</Text>
           <TextInput
             style={styles.input}
             value={telefono}
@@ -177,10 +264,7 @@ export default function RegisterScreen({ navigation }) {
             keyboardType="phone-pad"
           />
 
-          <Text style={styles.label}>
-            Contraseña
-          </Text>
-
+          <Text style={styles.label}>Contraseña</Text>
           <View style={styles.passwordContainer}>
             <TextInput
               style={styles.passwordInput}
@@ -195,9 +279,7 @@ export default function RegisterScreen({ navigation }) {
 
             <TouchableOpacity
               style={styles.showButton}
-              onPress={() =>
-                setMostrarPassword(!mostrarPassword)
-              }
+              onPress={() => setMostrarPassword(!mostrarPassword)}
             >
               <Text style={styles.showButtonText}>
                 {mostrarPassword ? 'Ocultar' : 'Mostrar'}
@@ -206,14 +288,10 @@ export default function RegisterScreen({ navigation }) {
           </View>
 
           <Text style={styles.passwordHelp}>
-            8 a 15 caracteres, con mayúscula, minúscula,
-            número y símbolo.
+            8 a 15 caracteres, con mayúscula, minúscula, número y símbolo.
           </Text>
 
-          <Text style={styles.label}>
-            Confirmar contraseña
-          </Text>
-
+          <Text style={styles.label}>Confirmar contraseña</Text>
           <TextInput
             style={styles.input}
             value={confirmPassword}
@@ -227,9 +305,7 @@ export default function RegisterScreen({ navigation }) {
 
           <TouchableOpacity
             style={styles.termsRow}
-            onPress={() =>
-              setAceptaTerminos(!aceptaTerminos)
-            }
+            onPress={() => setAceptaTerminos(!aceptaTerminos)}
             activeOpacity={0.8}
           >
             <View
@@ -238,11 +314,7 @@ export default function RegisterScreen({ navigation }) {
                 aceptaTerminos && styles.checkboxActive,
               ]}
             >
-              {aceptaTerminos && (
-                <Text style={styles.checkmark}>
-                  ✓
-                </Text>
-              )}
+              {aceptaTerminos && <Text style={styles.checkmark}>✓</Text>}
             </View>
 
             <Text style={styles.termsText}>
@@ -251,27 +323,38 @@ export default function RegisterScreen({ navigation }) {
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[
-              styles.primaryButton,
-              loading && styles.disabledButton,
-            ]}
+            style={[styles.primaryButton, loading && styles.disabledButton]}
             onPress={handleRegister}
             disabled={loading}
           >
             {loading ? (
               <ActivityIndicator color={COLORS.text} />
             ) : (
-              <Text style={styles.primaryButtonText}>
-                Crear cuenta
-              </Text>
+              <Text style={styles.primaryButtonText}>Crear cuenta</Text>
             )}
+          </TouchableOpacity>
+
+          <View style={styles.separator}>
+            <View style={styles.separatorLine} />
+            <Text style={styles.separatorText}>o</Text>
+            <View style={styles.separatorLine} />
+          </View>
+
+          <TouchableOpacity
+            style={[
+              styles.googleButton,
+              (!request || loading) && styles.disabledButton,
+            ]}
+            onPress={handlePressGoogle}
+            disabled={!request || loading}
+          >
+            <Text style={styles.googleBadge}>G</Text>
+            <Text style={styles.googleButtonText}>Registrarse con Google</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
             style={styles.loginButton}
-            onPress={() =>
-              navigation.navigate('Login')
-            }
+            onPress={() => navigation.navigate('Login')}
           >
             <Text style={styles.loginButtonText}>
               ¿Ya tienes una cuenta? Iniciar sesión
@@ -284,11 +367,7 @@ export default function RegisterScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  flex: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
-
+  flex: { flex: 1, backgroundColor: COLORS.background },
   container: {
     flexGrow: 1,
     padding: 24,
@@ -296,31 +375,10 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
     backgroundColor: COLORS.background,
   },
-
-  header: {
-    marginBottom: 24,
-  },
-
-  brand: {
-    fontSize: 34,
-    fontWeight: 'bold',
-    color: COLORS.text,
-    marginBottom: 8,
-  },
-
-  title: {
-    fontSize: 26,
-    fontWeight: 'bold',
-    color: COLORS.text,
-    marginBottom: 8,
-  },
-
-  subtitle: {
-    fontSize: 16,
-    lineHeight: 22,
-    color: COLORS.text,
-  },
-
+  header: { marginBottom: 24 },
+  brand: { fontSize: 34, fontWeight: 'bold', color: COLORS.text, marginBottom: 8 },
+  title: { fontSize: 26, fontWeight: 'bold', color: COLORS.text, marginBottom: 8 },
+  subtitle: { fontSize: 16, lineHeight: 22, color: COLORS.text },
   card: {
     backgroundColor: COLORS.surface,
     borderRadius: 16,
@@ -328,14 +386,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     padding: 20,
   },
-
-  label: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: COLORS.text,
-    marginBottom: 8,
-  },
-
+  label: { fontSize: 15, fontWeight: '600', color: COLORS.text, marginBottom: 8 },
   input: {
     minHeight: 50,
     backgroundColor: COLORS.background,
@@ -347,7 +398,6 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     marginBottom: 18,
   },
-
   passwordContainer: {
     minHeight: 50,
     flexDirection: 'row',
@@ -357,7 +407,6 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     borderRadius: 10,
   },
-
   passwordInput: {
     flex: 1,
     minHeight: 50,
@@ -365,17 +414,8 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: COLORS.text,
   },
-
-  showButton: {
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-
-  showButtonText: {
-    color: COLORS.text,
-    fontWeight: '600',
-  },
-
+  showButton: { paddingHorizontal: 14, paddingVertical: 12 },
+  showButtonText: { color: COLORS.text, fontWeight: '600' },
   passwordHelp: {
     fontSize: 12,
     lineHeight: 17,
@@ -383,13 +423,7 @@ const styles = StyleSheet.create({
     marginTop: 6,
     marginBottom: 18,
   },
-
-  termsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 22,
-  },
-
+  termsRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 22 },
   checkbox: {
     width: 24,
     height: 24,
@@ -400,24 +434,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 10,
   },
-
-  checkboxActive: {
-    backgroundColor: COLORS.primary,
-  },
-
-  checkmark: {
-    color: COLORS.text,
-    fontWeight: 'bold',
-    fontSize: 16,
-  },
-
-  termsText: {
-    flex: 1,
-    color: COLORS.text,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-
+  checkboxActive: { backgroundColor: COLORS.primary },
+  checkmark: { color: COLORS.text, fontWeight: 'bold', fontSize: 16 },
+  termsText: { flex: 1, color: COLORS.text, fontSize: 14, lineHeight: 20 },
   primaryButton: {
     minHeight: 52,
     justifyContent: 'center',
@@ -427,26 +446,32 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.text,
   },
-
-  disabledButton: {
-    opacity: 0.6,
-  },
-
-  primaryButtonText: {
-    color: COLORS.text,
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-
-  loginButton: {
+  disabledButton: { opacity: 0.6 },
+  primaryButtonText: { color: COLORS.text, fontSize: 16, fontWeight: 'bold' },
+  separator: {
+    flexDirection: 'row',
     alignItems: 'center',
-    paddingTop: 20,
-    paddingBottom: 4,
+    marginVertical: 16,
   },
-
-  loginButtonText: {
-    color: COLORS.text,
-    fontSize: 15,
-    fontWeight: '600',
+  separatorLine: { flex: 1, height: 1, backgroundColor: COLORS.border },
+  separatorText: { marginHorizontal: 12, color: COLORS.text },
+  googleButton: {
+    minHeight: 50,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: COLORS.text,
   },
+  googleBadge: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#DB4437',
+    marginRight: 10,
+  },
+  googleButtonText: { color: COLORS.text, fontSize: 16, fontWeight: '600' },
+  loginButton: { alignItems: 'center', paddingTop: 20, paddingBottom: 4 },
+  loginButtonText: { color: COLORS.text, fontSize: 15, fontWeight: '600' },
 });

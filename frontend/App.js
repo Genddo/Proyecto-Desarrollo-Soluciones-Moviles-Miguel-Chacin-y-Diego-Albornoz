@@ -1,6 +1,8 @@
 import React, {
   useCallback,
   useEffect,
+  useMemo,
+  useRef,
   useState,
 } from 'react';
 
@@ -17,16 +19,23 @@ import {
 
 import {
   ActivityIndicator,
+  Animated,
+  Dimensions,
+  ScrollView,
   StyleSheet,
   Text,
-  View,
+  TextInput,
   TouchableOpacity,
+  View,
 } from 'react-native';
+
+import LeafletMapView from './src/components/LeafletMapView';
 
 import LoginScreen from './src/screens/LoginScreen';
 import RegisterScreen from './src/screens/RegisterScreen';
 
 import ProfileScreen from './src/screens/ProfileScreen';
+import HistoryScreen from './src/screens/HistoryScreen';
 import PassengerScreen from './src/screens/PassengerScreen';
 import DriverScreen from './src/screens/DriverScreen';
 
@@ -38,14 +47,152 @@ import StopDetailScreen from './src/screens/StopDetailScreen';
 
 import VehiclesMapScreen from './src/screens/VehiclesMapScreen';
 
+import api from './src/services/api';
 import { COLORS } from './src/theme/colors';
+import { PreferencesProvider, usePreferences } from './src/context/PreferencesContext';
 
 const Stack = createNativeStackNavigator();
+const { height: SCREEN_HEIGHT } = Dimensions.get('window');
+
+const SHEET_COLLAPSED_HEIGHT = 112;
+const SHEET_MENU_HEIGHT = Math.min(SCREEN_HEIGHT * 0.66, 510);
+const SHEET_PANEL_HEIGHT = Math.min(SCREEN_HEIGHT * 0.72, 560);
 
 function HomeScreen({ navigation }) {
+  const { activeColors } = usePreferences();
+  const styles = useMemo(() => createHomeStyles(activeColors), [activeColors]);
+
   const [user, setUser] = useState(null);
   const [checkingSession, setCheckingSession] =
     useState(true);
+
+  // 'home' | 'stops' | 'lines' | 'vehicles'
+  const [activeMode, setActiveMode] = useState('home');
+  const [expanded, setExpanded] = useState(false);
+
+  const [vehicles, setVehicles] = useState([]);
+  const [selectedVehicle, setSelectedVehicle] =
+    useState(null);
+
+  const [stops, setStops] = useState([]);
+  const [stopsSearch, setStopsSearch] = useState('');
+  const [loadingStops, setLoadingStops] = useState(false);
+
+  const [lines, setLines] = useState([]);
+  const [linesSearch, setLinesSearch] = useState('');
+  const [loadingLines, setLoadingLines] = useState(false);
+  const [selectedLineFilter, setSelectedLineFilter] =
+    useState(null);
+
+  const sheetHeight = useRef(
+    new Animated.Value(SHEET_COLLAPSED_HEIGHT)
+  ).current;
+
+  const animateSheet = (targetHeight, isExpanded) => {
+    setExpanded(isExpanded);
+    Animated.spring(sheetHeight, {
+      toValue: targetHeight,
+      useNativeDriver: false,
+      friction: 8,
+      tension: 65,
+    }).start();
+  };
+
+  const handleToggleCollapse = () => {
+    if (expanded) {
+      animateSheet(SHEET_COLLAPSED_HEIGHT, false);
+    } else {
+      const target =
+        activeMode === 'home'
+          ? SHEET_MENU_HEIGHT
+          : SHEET_PANEL_HEIGHT;
+      animateSheet(target, true);
+    }
+  };
+
+  const openMode = async (mode) => {
+    setActiveMode(mode);
+    animateSheet(SHEET_PANEL_HEIGHT, true);
+
+    if (mode === 'stops' && stops.length === 0) {
+      await fetchStops('');
+    }
+    if (mode === 'lines' && lines.length === 0) {
+      await fetchLines('');
+    }
+    if (mode === 'vehicles') {
+      await fetchVehicles(selectedLineFilter);
+      if (lines.length === 0) {
+        await fetchLines('');
+      }
+    }
+  };
+
+  const fetchVehicles = async (lineId = selectedLineFilter) => {
+    try {
+      const params = {};
+      if (lineId) {
+        params.idLinea = lineId;
+      }
+      const response = await api.get('/red/vehicles', {
+        params,
+      });
+      const result =
+        response.data?.data ?? response.data;
+      const list = Array.isArray(result)
+        ? result
+        : result?.vehicles ?? [];
+      setVehicles(list);
+    } catch (err) {
+      // Mantiene el mapa visible si falla la consulta
+    }
+  };
+
+  const fetchStops = async (term = '') => {
+    try {
+      setLoadingStops(true);
+      const params = {};
+      if (term.trim()) {
+        params.q = term.trim();
+      }
+      const response = await api.get('/red/stops', {
+        params,
+      });
+      const result =
+        response.data?.data ?? response.data;
+      const list = Array.isArray(result)
+        ? result
+        : result?.stops ?? [];
+      setStops(list);
+    } catch (err) {
+      setStops([]);
+    } finally {
+      setLoadingStops(false);
+    }
+  };
+
+  const fetchLines = async (term = '') => {
+    try {
+      setLoadingLines(true);
+      const params = {};
+      if (term.trim()) {
+        params.q = term.trim();
+      }
+      const response = await api.get('/red/lines', {
+        params,
+      });
+      const result =
+        response.data?.data ?? response.data;
+      const list = Array.isArray(result)
+        ? result
+        : result?.lines ?? [];
+      setLines(list);
+    } catch (err) {
+      setLines([]);
+    } finally {
+      setLoadingLines(false);
+    }
+  };
 
   useFocusEffect(
     useCallback(() => {
@@ -69,15 +216,119 @@ function HomeScreen({ navigation }) {
       };
 
       loadSession();
-    }, [])
+      fetchVehicles(selectedLineFilter);
+
+      const interval = setInterval(() => {
+        fetchVehicles(selectedLineFilter);
+      }, 8000);
+
+      return () => clearInterval(interval);
+    }, [selectedLineFilter])
   );
+
+  const normalizedVehicles = useMemo(() => {
+    return vehicles
+      .map((item) => {
+        const vehicle =
+          item.vehiculo ??
+          item.vehicle ??
+          {};
+        const linea = item.linea ?? {};
+        const recorrido = item.recorrido ?? {};
+        const ubicacion = item.ubicacion ?? {};
+
+        const latitude = Number(
+          ubicacion.latitud
+        );
+        const longitude = Number(
+          ubicacion.longitud
+        );
+
+        return {
+          id:
+            item.id_viaje ??
+            vehicle.id_vehiculo,
+          identifier:
+            vehicle.identificador ??
+            `Vehículo ${vehicle.id_vehiculo ?? ''}`,
+          patente: vehicle.patente ?? '',
+          lineId: linea.id_linea,
+          lineCode: linea.codigo ?? '',
+          lineName: linea.nombre ?? '',
+          lineColor:
+            linea.color ?? activeColors.primary,
+          direction: recorrido.sentido ?? '',
+          latitude,
+          longitude,
+          updatedAt:
+            ubicacion.ultima_actualizacion ?? '',
+        };
+      })
+      .filter(
+        (item) =>
+          Number.isFinite(item.latitude) &&
+          Number.isFinite(item.longitude)
+      );
+  }, [vehicles, activeColors.primary]);
+
+  const normalizedStops = useMemo(() => {
+    return stops.map((item) => {
+      const latitud = Number(
+        item.latitud ?? item.latitude ?? item.lat
+      );
+      const longitud = Number(
+        item.longitud ?? item.longitude ?? item.lng
+      );
+      return {
+        id_paradero: item.id_paradero,
+        codigo:
+          item.codigo ?? item.codigo_paradero ?? '',
+        nombre:
+          item.nombre ??
+          item.nombre_paradero ??
+          'Paradero',
+        latitud,
+        longitud,
+        hasCoords:
+          Number.isFinite(latitud) &&
+          Number.isFinite(longitud),
+      };
+    });
+  }, [stops]);
+
+  const homeMapMarkers = useMemo(() => {
+    if (activeMode === 'stops') {
+      return normalizedStops
+        .filter((s) => s.hasCoords)
+        .map((stop) => ({
+          id: `stop-${String(stop.id_paradero)}`,
+          latitude: stop.latitud,
+          longitude: stop.longitud,
+          title: `${stop.codigo} ${stop.nombre}`,
+          description: 'Paradero VoyBus',
+          color: activeColors.primary,
+        }));
+    }
+
+    return normalizedVehicles.map((vehicle) => ({
+      id: String(vehicle.id),
+      latitude: vehicle.latitude,
+      longitude: vehicle.longitude,
+      title: vehicle.identifier,
+      description: `${vehicle.lineCode} ${vehicle.lineName}${
+        vehicle.direction ? ` · ${vehicle.direction}` : ''
+      }`,
+      color: vehicle.lineColor || activeColors.primary,
+      rawVehicle: vehicle,
+    }));
+  }, [activeMode, normalizedStops, normalizedVehicles, activeColors.primary]);
 
   if (checkingSession) {
     return (
       <View style={styles.loadingContainer}>
         <ActivityIndicator
           size="large"
-          color={COLORS.text}
+          color={activeColors.text}
         />
 
         <Text style={styles.loadingText}>
@@ -103,137 +354,581 @@ function HomeScreen({ navigation }) {
 
   const canUseProfile = Boolean(user);
 
+  const modeTitleMap = {
+    home: isGuest
+      ? 'Modo invitado'
+      : `Hola, ${user.nombre}`,
+    stops: 'Paraderos',
+    lines: 'Líneas y recorridos',
+    vehicles: 'Vehículos en circulación',
+  };
+
+  const modeSubtitleMap = {
+    home: isGuest
+      ? 'Mapa continuo · Consulta pública'
+      : `Rol: ${rol} · ${normalizedVehicles.length} buses activos`,
+    stops: `${normalizedStops.length} paraderos disponibles en la red`,
+    lines: `${lines.length} líneas disponibles en VoyBus`,
+    vehicles: `${normalizedVehicles.length} vehículos con viaje activo`,
+  };
+
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>
-        VoyBus - Menú Principal
-      </Text>
-
-      <View style={styles.sessionCard}>
-        <Text style={styles.sessionTitle}>
-          {isGuest
-            ? 'Modo invitado'
-            : `Hola, ${user.nombre}`}
-        </Text>
-
-        <Text style={styles.sessionText}>
-          {isGuest
-            ? 'Puedes consultar la red y utilizar las funciones públicas.'
-            : `Rol: ${rol}`}
-        </Text>
-      </View>
-
-      <TouchableOpacity
-        style={styles.button}
-        onPress={() =>
-          navigation.navigate('Lines')
-        }
-      >
-        <Text style={styles.buttonText}>
-          Líneas y recorridos (RED-01)
-        </Text>
-      </TouchableOpacity>
-
-      <TouchableOpacity
-        style={styles.button}
-        onPress={() =>
-          navigation.navigate('Stops')
-        }
-      >
-        <Text style={styles.buttonText}>
-          Paraderos (RED-02)
-        </Text>
-      </TouchableOpacity>
-
-      <TouchableOpacity
-        style={styles.button}
-        onPress={() =>
-          navigation.navigate('Vehicles')
-        }
-      >
-        <Text style={styles.buttonText}>
-          Vehículos en circulación (RED-02)
-        </Text>
-      </TouchableOpacity>
-
-      {canUsePassenger && (
-        <TouchableOpacity
-          style={[
-            styles.button,
-            styles.secondaryButton,
-          ]}
-          onPress={() =>
-            navigation.navigate('Passenger')
+    <View style={styles.mapScreenContainer}>
+      <LeafletMapView
+        style={styles.mapBackground}
+        latitude={-23.6509}
+        longitude={-70.3975}
+        zoom={13}
+        markers={homeMapMarkers}
+        onMarkerPress={(marker) => {
+          if (marker.rawVehicle) {
+            setSelectedVehicle(marker.rawVehicle);
+          } else {
+            setSelectedVehicle(null);
           }
-        >
-          <Text style={styles.buttonText}>
-            Módulo Pasajero (VIA-01 / VIA-02)
-          </Text>
-        </TouchableOpacity>
-      )}
+        }}
+      />
 
-      {canUseDriver && (
-        <TouchableOpacity
-          style={[
-            styles.button,
-            styles.secondaryButton,
-          ]}
-          onPress={() =>
-            navigation.navigate('Driver')
-          }
-        >
-          <Text style={styles.buttonText}>
-            Módulo Conductor (VEH-01 / VEH-02)
-          </Text>
-        </TouchableOpacity>
-      )}
-
-      {canUseProfile && (
-        <TouchableOpacity
-          style={[
-            styles.button,
-            styles.secondaryButton,
-          ]}
-          onPress={() =>
-            navigation.navigate('Profile')
-          }
-        >
-          <Text style={styles.buttonText}>
-            Mi Perfil / Ajustes (ACC-03)
-          </Text>
-        </TouchableOpacity>
-      )}
-
-      {isGuest && (
-        <View style={styles.accessContainer}>
-          <TouchableOpacity
-            style={styles.loginButton}
-            onPress={() =>
-              navigation.navigate('Login')
-            }
-          >
-            <Text style={styles.loginButtonText}>
-              Iniciar sesión
+      {selectedVehicle && (
+        <View style={styles.selectedBanner}>
+          <View style={styles.selectedInfo}>
+            <Text style={styles.selectedTitle}>
+              {selectedVehicle.identifier}
             </Text>
-          </TouchableOpacity>
+            <Text style={styles.selectedSub}>
+              {selectedVehicle.lineCode}{' '}
+              {selectedVehicle.lineName}
+              {selectedVehicle.direction
+                ? ` · ${selectedVehicle.direction}`
+                : ''}
+            </Text>
+          </View>
 
           <TouchableOpacity
-            style={styles.registerButton}
+            style={styles.selectedAction}
             onPress={() =>
-              navigation.navigate('Register')
+              navigation.navigate('Vehicles')
             }
           >
-            <Text style={styles.registerButtonText}>
-              Crear cuenta
+            <Text style={styles.selectedActionText}>
+              Detalle
             </Text>
           </TouchableOpacity>
         </View>
       )}
+
+      <Animated.View
+        style={[
+          styles.bottomSheet,
+          { height: sheetHeight },
+        ]}
+      >
+        <TouchableOpacity
+          style={styles.sheetHandleArea}
+          activeOpacity={0.85}
+          onPress={handleToggleCollapse}
+        >
+          <View style={styles.handleBar} />
+
+          <View style={styles.sheetHeaderRow}>
+            {activeMode !== 'home' && (
+              <TouchableOpacity
+                style={styles.backChip}
+                onPress={() => {
+                  setActiveMode('home');
+                  animateSheet(
+                    SHEET_MENU_HEIGHT,
+                    true
+                  );
+                }}
+              >
+                <Text style={styles.backChipText}>
+                  ← Menú
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            <View style={styles.sessionCompact}>
+              <Text
+                style={styles.sessionTitle}
+                numberOfLines={1}
+              >
+                {modeTitleMap[activeMode]}
+              </Text>
+
+              <Text
+                style={styles.sessionText}
+                numberOfLines={1}
+              >
+                {modeSubtitleMap[activeMode]}
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              style={styles.expandChip}
+              onPress={handleToggleCollapse}
+            >
+              <Text style={styles.expandChipText}>
+                {expanded ? 'Bajar mapa' : 'Abrir'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+
+        <ScrollView
+          style={styles.sheetScroll}
+          contentContainerStyle={
+            styles.sheetScrollContent
+          }
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {activeMode === 'home' && (
+            <>
+              <TouchableOpacity
+                style={styles.button}
+                onPress={() => openMode('lines')}
+              >
+                <Text style={styles.buttonText}>
+                  Líneas y recorridos
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.button}
+                onPress={() => openMode('stops')}
+              >
+                <Text style={styles.buttonText}>
+                  Paraderos
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.button}
+                onPress={() => openMode('vehicles')}
+              >
+                <Text style={styles.buttonText}>
+                  Vehículos en circulación
+                </Text>
+              </TouchableOpacity>
+
+              {canUsePassenger && (
+                <TouchableOpacity
+                  style={[
+                    styles.button,
+                    styles.secondaryButton,
+                  ]}
+                  onPress={() =>
+                    navigation.navigate('Passenger')
+                  }
+                >
+                  <Text style={styles.buttonText}>
+                    Módulo Pasajero
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              {canUseDriver && (
+                <TouchableOpacity
+                  style={[
+                    styles.button,
+                    styles.secondaryButton,
+                  ]}
+                  onPress={() =>
+                    navigation.navigate('Driver')
+                  }
+                >
+                  <Text style={styles.buttonText}>
+                    Módulo Conductor
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              {canUseProfile && (
+                <TouchableOpacity
+                  style={[
+                    styles.button,
+                    styles.secondaryButton,
+                  ]}
+                  onPress={() =>
+                    navigation.navigate('Profile')
+                  }
+                >
+                  <Text style={styles.buttonText}>
+                    Mi Perfil / Ajustes
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              {isGuest && (
+                <View style={styles.accessContainer}>
+                  <TouchableOpacity
+                    style={styles.loginButton}
+                    onPress={() =>
+                      navigation.navigate('Login')
+                    }
+                  >
+                    <Text
+                      style={styles.loginButtonText}
+                    >
+                      Iniciar sesión
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.registerButton}
+                    onPress={() =>
+                      navigation.navigate(
+                        'Register'
+                      )
+                    }
+                  >
+                    <Text
+                      style={
+                        styles.registerButtonText
+                      }
+                    >
+                      Crear cuenta
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </>
+          )}
+
+          {activeMode === 'stops' && (
+            <>
+              <View style={styles.searchRow}>
+                <TextInput
+                  style={styles.searchInput}
+                  value={stopsSearch}
+                  onChangeText={setStopsSearch}
+                  placeholder="Buscar paradero por código o nombre"
+                  placeholderTextColor="#6B7280"
+                  returnKeyType="search"
+                  onSubmitEditing={() =>
+                    fetchStops(stopsSearch)
+                  }
+                />
+                <TouchableOpacity
+                  style={styles.searchBtn}
+                  onPress={() =>
+                    fetchStops(stopsSearch)
+                  }
+                >
+                  <Text style={styles.searchBtnText}>
+                    Buscar
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {stopsSearch.length > 0 && (
+                <TouchableOpacity
+                  style={styles.clearLink}
+                  onPress={() => {
+                    setStopsSearch('');
+                    fetchStops('');
+                  }}
+                >
+                  <Text style={styles.clearLinkText}>
+                    Limpiar búsqueda
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              {loadingStops ? (
+                <ActivityIndicator
+                  size="small"
+                  color={activeColors.text}
+                  style={styles.inlineLoader}
+                />
+              ) : normalizedStops.length === 0 ? (
+                <Text style={styles.emptyNotice}>
+                  No se encontraron paraderos.
+                </Text>
+              ) : (
+                normalizedStops.map((stop) => (
+                  <View
+                    key={String(stop.id_paradero)}
+                    style={styles.itemCard}
+                  >
+                    <View style={styles.stopBadge}>
+                      <Text
+                        style={styles.stopBadgeText}
+                      >
+                        P
+                      </Text>
+                    </View>
+                    <View style={styles.itemBody}>
+                      <Text style={styles.itemCode}>
+                        {stop.codigo}
+                      </Text>
+                      <Text style={styles.itemTitle}>
+                        {stop.nombre}
+                      </Text>
+                      <TouchableOpacity
+                        style={styles.smallActionBtn}
+                        onPress={() =>
+                          navigation.navigate(
+                            'StopDetail',
+                            {
+                              idParadero:
+                                stop.id_paradero,
+                              codigo: stop.codigo,
+                              nombre: stop.nombre,
+                            }
+                          )
+                        }
+                      >
+                        <Text
+                          style={
+                            styles.smallActionText
+                          }
+                        >
+                          Ver detalle
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ))
+              )}
+            </>
+          )}
+
+          {activeMode === 'lines' && (
+            <>
+              <View style={styles.searchRow}>
+                <TextInput
+                  style={styles.searchInput}
+                  value={linesSearch}
+                  onChangeText={setLinesSearch}
+                  placeholder="Buscar línea por código o nombre"
+                  placeholderTextColor="#6B7280"
+                  returnKeyType="search"
+                  onSubmitEditing={() =>
+                    fetchLines(linesSearch)
+                  }
+                />
+                <TouchableOpacity
+                  style={styles.searchBtn}
+                  onPress={() =>
+                    fetchLines(linesSearch)
+                  }
+                >
+                  <Text style={styles.searchBtnText}>
+                    Buscar
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {linesSearch.length > 0 && (
+                <TouchableOpacity
+                  style={styles.clearLink}
+                  onPress={() => {
+                    setLinesSearch('');
+                    fetchLines('');
+                  }}
+                >
+                  <Text style={styles.clearLinkText}>
+                    Limpiar búsqueda
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              {loadingLines ? (
+                <ActivityIndicator
+                  size="small"
+                  color={activeColors.text}
+                  style={styles.inlineLoader}
+                />
+              ) : lines.length === 0 ? (
+                <Text style={styles.emptyNotice}>
+                  No se encontraron líneas.
+                </Text>
+              ) : (
+                lines.map((line) => {
+                  const codigo =
+                    line.codigo ??
+                    line.codigo_linea ??
+                    '';
+                  const nombre =
+                    line.nombre ??
+                    line.nombre_linea ??
+                    'Línea';
+                  const estado =
+                    line.estado ?? 'activo';
+                  const recorridos =
+                    line.recorridos ?? [];
+
+                  return (
+                    <View
+                      key={String(line.id_linea)}
+                      style={styles.itemCard}
+                    >
+                      <View
+                        style={[
+                          styles.colorBar,
+                          {
+                            backgroundColor:
+                              line.color ||
+                              activeColors.primary,
+                          },
+                        ]}
+                      />
+                      <View style={styles.itemBody}>
+                        <Text style={styles.itemCode}>
+                          {codigo} · {estado}
+                        </Text>
+                        <Text style={styles.itemTitle}>
+                          {nombre}
+                        </Text>
+                        <Text style={styles.itemMeta}>
+                          Recorridos:{' '}
+                          {recorridos.length}
+                        </Text>
+                        <TouchableOpacity
+                          style={styles.smallActionBtn}
+                          onPress={() =>
+                            navigation.navigate(
+                              'LineDetail',
+                              {
+                                idLinea:
+                                  line.id_linea,
+                                codigo,
+                                nombre,
+                              }
+                            )
+                          }
+                        >
+                          <Text
+                            style={
+                              styles.smallActionText
+                            }
+                          >
+                            Ver recorridos
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  );
+                })
+              )}
+            </>
+          )}
+
+          {activeMode === 'vehicles' && (
+            <>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.filterStrip}
+              >
+                <TouchableOpacity
+                  style={[
+                    styles.filterPill,
+                    selectedLineFilter === null &&
+                      styles.filterPillActive,
+                  ]}
+                  onPress={() => {
+                    setSelectedLineFilter(null);
+                    fetchVehicles(null);
+                  }}
+                >
+                  <Text style={styles.filterPillText}>
+                    Todas
+                  </Text>
+                </TouchableOpacity>
+
+                {lines.map((line) => (
+                  <TouchableOpacity
+                    key={`flt-${String(line.id_linea)}`}
+                    style={[
+                      styles.filterPill,
+                      selectedLineFilter ===
+                        line.id_linea &&
+                        styles.filterPillActive,
+                    ]}
+                    onPress={() => {
+                      setSelectedLineFilter(
+                        line.id_linea
+                      );
+                      fetchVehicles(line.id_linea);
+                    }}
+                  >
+                    <Text
+                      style={styles.filterPillText}
+                    >
+                      {line.codigo}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+
+              {normalizedVehicles.length === 0 ? (
+                <Text style={styles.emptyNotice}>
+                  No hay vehículos activos para este
+                  filtro.
+                </Text>
+              ) : (
+                normalizedVehicles.map((bus) => (
+                  <View
+                    key={`list-bus-${String(bus.id)}`}
+                    style={styles.itemCard}
+                  >
+                    <View
+                      style={[
+                        styles.colorBar,
+                        {
+                          backgroundColor:
+                            bus.lineColor,
+                        },
+                      ]}
+                    />
+                    <View style={styles.itemBody}>
+                      <Text style={styles.itemTitle}>
+                        {bus.identifier}
+                      </Text>
+                      <Text style={styles.itemMeta}>
+                        Línea: {bus.lineCode}{' '}
+                        {bus.lineName}
+                      </Text>
+                      {bus.direction ? (
+                        <Text style={styles.itemMeta}>
+                          Sentido: {bus.direction}
+                        </Text>
+                      ) : null}
+                      {bus.patente ? (
+                        <Text style={styles.itemMeta}>
+                          Patente: {bus.patente}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </View>
+                ))
+              )}
+
+              <TouchableOpacity
+                style={styles.secondaryFullBtn}
+                onPress={() =>
+                  navigation.navigate('Vehicles')
+                }
+              >
+                <Text style={styles.buttonText}>
+                  Abrir vista completa de vehículos
+                </Text>
+              </TouchableOpacity>
+            </>
+          )}
+        </ScrollView>
+      </Animated.View>
     </View>
   );
 }
 
-export default function App() {
+function AppNavigator() {
+  const { activeColors } = usePreferences();
+  const loadingStyles = useMemo(() => createLoadingStyles(activeColors), [activeColors]);
+
   const [checkingSession, setCheckingSession] =
     useState(true);
 
@@ -270,13 +965,13 @@ export default function App() {
 
   if (checkingSession) {
     return (
-      <View style={styles.loadingContainer}>
+      <View style={loadingStyles.loadingContainer}>
         <ActivityIndicator
           size="large"
-          color={COLORS.text}
+          color={activeColors.text}
         />
 
-        <Text style={styles.loadingText}>
+        <Text style={loadingStyles.loadingText}>
           Iniciando VoyBus...
         </Text>
       </View>
@@ -290,11 +985,11 @@ export default function App() {
         screenOptions={{
           headerStyle: {
             backgroundColor:
-              COLORS.primary,
+              activeColors.primary,
           },
 
           headerTintColor:
-            COLORS.text,
+            activeColors.text,
 
           headerTitleStyle: {
             fontWeight: 'bold',
@@ -388,125 +1083,446 @@ export default function App() {
             title: 'Perfil de Usuario',
           }}
         />
+
+        <Stack.Screen
+          name="History"
+          component={HistoryScreen}
+          options={{
+            title: 'Historial personal',
+          }}
+        />
       </Stack.Navigator>
     </NavigationContainer>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    padding: 20,
-    justifyContent: 'center',
-    backgroundColor:
-      COLORS.background,
-  },
+export default function App() {
+  return (
+    <PreferencesProvider>
+      <AppNavigator />
+    </PreferencesProvider>
+  );
+}
 
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor:
-      COLORS.background,
-  },
+const createLoadingStyles = (palette) =>
+  StyleSheet.create({
+    loadingContainer: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+      backgroundColor: palette.background,
+    },
 
-  loadingText: {
-    marginTop: 12,
-    color: COLORS.text,
-  },
+    loadingText: {
+      marginTop: 12,
+      color: palette.text,
+    },
+  });
 
-  title: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    marginBottom: 18,
-    textAlign: 'center',
-    color: COLORS.text,
-  },
+const createHomeStyles = (palette) =>
+  StyleSheet.create({
+    mapScreenContainer: {
+      flex: 1,
+      backgroundColor: palette.background,
+    },
 
-  sessionCard: {
-    backgroundColor:
-      COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 12,
-    padding: 14,
-    marginBottom: 18,
-  },
+    mapBackground: {
+      ...StyleSheet.absoluteFillObject,
+      zIndex: 1,
+    },
 
-  sessionTitle: {
-    fontSize: 17,
-    fontWeight: 'bold',
-    color: COLORS.text,
-    marginBottom: 4,
-  },
+    loadingContainer: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+      backgroundColor: palette.background,
+    },
 
-  sessionText: {
-    fontSize: 13,
-    color: COLORS.text,
-  },
+    loadingText: {
+      marginTop: 12,
+      color: palette.text,
+    },
 
-  button: {
-    backgroundColor:
-      COLORS.primary,
-    padding: 14,
-    borderRadius: 10,
-    width: '100%',
-    alignItems: 'center',
-    marginBottom: 10,
-    borderWidth: 1,
-    borderColor: COLORS.text,
-  },
+    selectedBanner: {
+      position: 'absolute',
+      top: 12,
+      left: 12,
+      right: 12,
+      zIndex: 5,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: palette.surface,
+      borderWidth: 1,
+      borderColor: palette.text,
+      borderRadius: 12,
+      padding: 12,
+      elevation: 4,
+    },
 
-  secondaryButton: {
-    backgroundColor:
-      COLORS.surface,
-  },
+    selectedInfo: {
+      flex: 1,
+      marginRight: 10,
+    },
 
-  buttonText: {
-    color: COLORS.text,
-    fontSize: 15,
-    fontWeight: 'bold',
-    textAlign: 'center',
-  },
+    selectedTitle: {
+      fontSize: 15,
+      fontWeight: 'bold',
+      color: palette.text,
+    },
 
-  accessContainer: {
-    flexDirection: 'row',
-    marginTop: 6,
-  },
+    selectedSub: {
+      fontSize: 12,
+      color: palette.text,
+      marginTop: 2,
+    },
 
-  loginButton: {
-    flex: 1,
-    minHeight: 48,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor:
-      COLORS.primary,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: COLORS.text,
-    marginRight: 5,
-  },
+    selectedAction: {
+      backgroundColor: palette.primary,
+      paddingHorizontal: 10,
+      paddingVertical: 7,
+      borderRadius: 8,
+      borderWidth: 1,
+      borderColor: palette.text,
+    },
 
-  registerButton: {
-    flex: 1,
-    minHeight: 48,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor:
-      COLORS.surface,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: COLORS.text,
-    marginLeft: 5,
-  },
+    selectedActionText: {
+      fontSize: 12,
+      fontWeight: 'bold',
+      color: palette.text,
+    },
 
-  loginButtonText: {
-    color: COLORS.text,
-    fontWeight: 'bold',
-  },
+    bottomSheet: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      bottom: 0,
+      zIndex: 10,
+      backgroundColor: palette.background,
+      borderTopLeftRadius: 20,
+      borderTopRightRadius: 20,
+      borderTopWidth: 1.5,
+      borderLeftWidth: 1,
+      borderRightWidth: 1,
+      borderColor: palette.text,
+      overflow: 'hidden',
+      elevation: 8,
+    },
 
-  registerButtonText: {
-    color: COLORS.text,
-    fontWeight: 'bold',
-  },
-});
+    sheetHandleArea: {
+      backgroundColor: palette.surface,
+      paddingTop: 8,
+      paddingHorizontal: 16,
+      paddingBottom: 12,
+      borderBottomWidth: 1,
+      borderBottomColor: palette.border,
+    },
+
+    handleBar: {
+      width: 42,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: palette.text,
+      alignSelf: 'center',
+      marginBottom: 8,
+      opacity: 0.7,
+    },
+
+    sheetHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+
+    backChip: {
+      backgroundColor: palette.background,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: palette.text,
+      marginRight: 8,
+    },
+
+    backChipText: {
+      fontSize: 12,
+      fontWeight: 'bold',
+      color: palette.text,
+    },
+
+    sessionCompact: {
+      flex: 1,
+      marginRight: 10,
+    },
+
+    sessionTitle: {
+      fontSize: 15,
+      fontWeight: 'bold',
+      color: palette.text,
+    },
+
+    sessionText: {
+      fontSize: 12,
+      color: palette.text,
+      marginTop: 2,
+    },
+
+    expandChip: {
+      backgroundColor: palette.primary,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: palette.text,
+    },
+
+    expandChipText: {
+      fontSize: 12,
+      fontWeight: 'bold',
+      color: palette.text,
+    },
+
+    sheetScroll: {
+      flex: 1,
+    },
+
+    sheetScrollContent: {
+      padding: 14,
+      paddingBottom: 24,
+    },
+
+    button: {
+      backgroundColor: palette.primary,
+      paddingVertical: 11,
+      paddingHorizontal: 14,
+      borderRadius: 10,
+      width: '100%',
+      alignItems: 'center',
+      marginBottom: 8,
+      borderWidth: 1,
+      borderColor: palette.text,
+    },
+
+    secondaryButton: {
+      backgroundColor: palette.surface,
+    },
+
+    buttonText: {
+      color: palette.text,
+      fontSize: 14,
+      fontWeight: 'bold',
+      textAlign: 'center',
+    },
+
+    accessContainer: {
+      flexDirection: 'row',
+      marginTop: 4,
+    },
+
+    loginButton: {
+      flex: 1,
+      minHeight: 44,
+      justifyContent: 'center',
+      alignItems: 'center',
+      backgroundColor: palette.primary,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: palette.text,
+      marginRight: 5,
+    },
+
+    registerButton: {
+      flex: 1,
+      minHeight: 44,
+      justifyContent: 'center',
+      alignItems: 'center',
+      backgroundColor: palette.surface,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: palette.text,
+      marginLeft: 5,
+    },
+
+    loginButtonText: {
+      color: palette.text,
+      fontWeight: 'bold',
+      fontSize: 13,
+    },
+
+    registerButtonText: {
+      color: palette.text,
+      fontWeight: 'bold',
+      fontSize: 13,
+    },
+
+    searchRow: {
+      flexDirection: 'row',
+      marginBottom: 6,
+    },
+
+    searchInput: {
+      flex: 1,
+      minHeight: 42,
+      borderWidth: 1,
+      borderColor: palette.border,
+      borderRadius: 10,
+      paddingHorizontal: 12,
+      backgroundColor: palette.background,
+      color: palette.text,
+      fontSize: 14,
+      marginRight: 8,
+    },
+
+    searchBtn: {
+      minHeight: 42,
+      justifyContent: 'center',
+      paddingHorizontal: 14,
+      backgroundColor: palette.primary,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: palette.text,
+    },
+
+    searchBtnText: {
+      color: palette.text,
+      fontWeight: 'bold',
+      fontSize: 13,
+    },
+
+    clearLink: {
+      alignSelf: 'flex-start',
+      paddingVertical: 4,
+      marginBottom: 6,
+    },
+
+    clearLinkText: {
+      fontSize: 12,
+      color: palette.text,
+      textDecorationLine: 'underline',
+    },
+
+    inlineLoader: {
+      marginVertical: 18,
+    },
+
+    emptyNotice: {
+      textAlign: 'center',
+      color: palette.text,
+      paddingVertical: 16,
+      fontSize: 13,
+    },
+
+    itemCard: {
+      flexDirection: 'row',
+      backgroundColor: palette.surface,
+      borderWidth: 1,
+      borderColor: palette.border,
+      borderRadius: 12,
+      padding: 12,
+      marginBottom: 8,
+    },
+
+    stopBadge: {
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      backgroundColor: palette.primary,
+      borderWidth: 1,
+      borderColor: palette.text,
+      justifyContent: 'center',
+      alignItems: 'center',
+      marginRight: 10,
+    },
+
+    stopBadgeText: {
+      fontWeight: 'bold',
+      color: palette.text,
+      fontSize: 15,
+    },
+
+    colorBar: {
+      width: 8,
+      borderRadius: 4,
+      marginRight: 10,
+      borderWidth: 1,
+      borderColor: palette.border,
+    },
+
+    itemBody: {
+      flex: 1,
+    },
+
+    itemCode: {
+      fontSize: 12,
+      fontWeight: 'bold',
+      color: palette.text,
+    },
+
+    itemTitle: {
+      fontSize: 15,
+      fontWeight: 'bold',
+      color: palette.text,
+      marginTop: 2,
+      marginBottom: 4,
+    },
+
+    itemMeta: {
+      fontSize: 12,
+      color: palette.text,
+      marginBottom: 2,
+    },
+
+    smallActionBtn: {
+      alignSelf: 'flex-start',
+      backgroundColor: palette.primary,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 8,
+      borderWidth: 1,
+      borderColor: palette.text,
+      marginTop: 6,
+    },
+
+    smallActionText: {
+      fontSize: 12,
+      fontWeight: 'bold',
+      color: palette.text,
+    },
+
+    filterStrip: {
+      maxHeight: 42,
+      marginBottom: 8,
+    },
+
+    filterPill: {
+      paddingHorizontal: 14,
+      height: 34,
+      justifyContent: 'center',
+      alignItems: 'center',
+      backgroundColor: palette.surface,
+      borderWidth: 1,
+      borderColor: palette.text,
+      borderRadius: 17,
+      marginRight: 8,
+    },
+
+    filterPillActive: {
+      backgroundColor: palette.primary,
+    },
+
+    filterPillText: {
+      fontSize: 12,
+      fontWeight: 'bold',
+      color: palette.text,
+    },
+
+    secondaryFullBtn: {
+      backgroundColor: palette.primary,
+      paddingVertical: 10,
+      paddingHorizontal: 12,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: palette.text,
+      marginTop: 4,
+    },
+  });
