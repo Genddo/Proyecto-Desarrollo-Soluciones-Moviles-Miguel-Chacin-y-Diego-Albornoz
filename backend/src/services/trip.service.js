@@ -7,6 +7,11 @@ class TripService {
     if (!trip) throw new Error('El viaje especificado no existe.');
     if (trip.estado === 'en_curso') throw new Error('El conductor ya tiene un viaje en curso.');
 
+    const vehicle = await Vehicle.findByPk(trip.id_vehiculo);
+    if (vehicle && vehicle.estado_operativo === 'fuera_de_servicio') {
+      throw new Error('El vehículo está fuera de servicio y no puede iniciar nuevos viajes.');
+    }
+
     trip.estado = 'en_curso';
     trip.hora_inicio_real = new Date().toISOString();
     await trip.save();

@@ -13,6 +13,8 @@ const Route = require('./route.model');
 const RouteStop = require('./routeStop.model');
 
 const StopFavorite = require('./stopFavorite.model');
+const Shift = require('./shift.model');
+const VehicleIncident = require('./vehicleIncident.model');
 
 // =====================================================
 // RED DE TRANSPORTE
@@ -145,6 +147,70 @@ StopFavorite.belongsTo(Stop, {
   as: 'paradero',
 });
 
+// =====================================================
+// TURNOS E INCIDENCIAS DE VEHÍCULOS (VEH-03)
+// =====================================================
+
+User.hasMany(Shift, {
+  foreignKey: 'id_conductor',
+  as: 'turnos',
+});
+
+Shift.belongsTo(User, {
+  foreignKey: 'id_conductor',
+  as: 'conductor',
+});
+
+Vehicle.hasMany(Shift, {
+  foreignKey: 'id_vehiculo',
+  as: 'turnos',
+});
+
+Shift.belongsTo(Vehicle, {
+  foreignKey: 'id_vehiculo',
+  as: 'vehiculo',
+});
+
+Route.hasMany(Shift, {
+  foreignKey: 'id_recorrido',
+  as: 'turnos',
+});
+
+Shift.belongsTo(Route, {
+  foreignKey: 'id_recorrido',
+  as: 'recorrido',
+});
+
+Shift.hasMany(Trip, {
+  foreignKey: 'id_turno',
+  as: 'viajes',
+});
+
+Trip.belongsTo(Shift, {
+  foreignKey: 'id_turno',
+  as: 'turno',
+});
+
+Vehicle.hasMany(VehicleIncident, {
+  foreignKey: 'id_vehiculo',
+  as: 'incidencias',
+});
+
+VehicleIncident.belongsTo(Vehicle, {
+  foreignKey: 'id_vehiculo',
+  as: 'vehiculo',
+});
+
+Shift.hasMany(VehicleIncident, {
+  foreignKey: 'id_turno',
+  as: 'incidencias',
+});
+
+VehicleIncident.belongsTo(Shift, {
+  foreignKey: 'id_turno',
+  as: 'turno',
+});
+
 module.exports = {
   sequelize,
 
@@ -161,4 +227,6 @@ module.exports = {
   RouteStop,
 
   StopFavorite,
+  Shift,
+  VehicleIncident,
 };

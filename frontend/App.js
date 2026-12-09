@@ -38,6 +38,7 @@ import ProfileScreen from './src/screens/ProfileScreen';
 import HistoryScreen from './src/screens/HistoryScreen';
 import PassengerScreen from './src/screens/PassengerScreen';
 import DriverScreen from './src/screens/DriverScreen';
+import NotificationsScreen from './src/screens/NotificationsScreen';
 
 import LinesScreen from './src/screens/LinesScreen';
 import LineDetailScreen from './src/screens/LineDetailScreen';
@@ -1015,9 +1016,32 @@ function AppNavigator() {
         <Stack.Screen
           name="Home"
           component={HomeScreen}
-          options={{
+          options={({ navigation }) => ({
             title: 'VoyBus Inicio',
-          }}
+            headerRight: () => (
+              <TouchableOpacity
+                style={[
+                  loadingStyles.headerNotifBtn,
+                  {
+                    backgroundColor: activeColors.surface,
+                    borderColor: activeColors.text,
+                  },
+                ]}
+                onPress={() =>
+                  navigation.navigate('Notifications')
+                }
+              >
+                <Text
+                  style={[
+                    loadingStyles.headerNotifText,
+                    { color: activeColors.text },
+                  ]}
+                >
+                  Notificaciones
+                </Text>
+              </TouchableOpacity>
+            ),
+          })}
         />
 
         <Stack.Screen
@@ -1069,6 +1093,14 @@ function AppNavigator() {
         />
 
         <Stack.Screen
+          name="Notifications"
+          component={NotificationsScreen}
+          options={{
+            title: 'Notificaciones',
+          }}
+        />
+
+        <Stack.Screen
           name="Driver"
           component={DriverScreen}
           options={{
@@ -1116,6 +1148,18 @@ const createLoadingStyles = (palette) =>
     loadingText: {
       marginTop: 12,
       color: palette.text,
+    },
+
+    headerNotifBtn: {
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 8,
+      borderWidth: 1,
+    },
+
+    headerNotifText: {
+      fontSize: 12,
+      fontWeight: 'bold',
     },
   });
 

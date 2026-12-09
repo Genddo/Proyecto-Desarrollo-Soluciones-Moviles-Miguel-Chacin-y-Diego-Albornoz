@@ -7,6 +7,8 @@ const authRoutes = require('./routes/auth.routes');
 const historyRoutes = require('./routes/history.routes');
 const redRoutes = require('./routes/red.routes');
 const favoriteRoutes = require('./routes/favorite.routes');
+const shiftRoutes = require('./routes/shift.routes');
+const notificationRoutes = require('./routes/notification.routes');
 
 const createApp = () => {
   const app = express();
@@ -22,11 +24,13 @@ const createApp = () => {
     });
   });
 
-  // Módulos existentes.
+  // Módulos existentes, turnos (VEH-03) y notificaciones (NTF-01).
   app.use('/api/trips', tripRoutes);
   app.use('/api/passenger', passengerTripRoutes);
   app.use('/api/auth', authRoutes);
   app.use('/api/history', historyRoutes);
+  app.use('/api/shifts', shiftRoutes);
+  app.use('/api/notifications', notificationRoutes);
 
   // Favoritos protegidos mediante JWT.
   app.use('/api/red/favorites', favoriteRoutes);
