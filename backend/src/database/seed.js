@@ -1,5 +1,6 @@
 const bcrypt = require('bcryptjs');
 
+const models = require('../models');
 const {
   sequelize,
   User,
@@ -9,7 +10,9 @@ const {
   Route,
   Stop,
   RouteStop
-} = require('../models');
+} = models;
+
+const ShiftModel = models.Shift || models.Turno;
 
 async function seedDatabase() {
   try {
@@ -59,7 +62,7 @@ async function seedDatabase() {
      * =========================================================
      */
 
-    const lineas = await Line.bulkCreate([
+    await Line.bulkCreate([
       {
         id_linea: 1,
         codigo: 'L01',
@@ -369,7 +372,76 @@ async function seedDatabase() {
 
     /*
      * =========================================================
-     * 7. VIAJES
+     * 7. TURNOS
+     * Necesarios para cumplir la clave foránea id_turno en VIAJE.
+     * =========================================================
+     */
+
+    if (ShiftModel) {
+      const today = new Date().toISOString().slice(0, 10);
+      const shiftsData = [
+        {
+          id_turno: 1,
+          id_conductor: 2,
+          id_vehiculo: 1,
+          id_recorrido: 1,
+          fecha_turno: today,
+          hora_inicio_plan: '07:30',
+          hora_fin_plan: '15:30',
+          hora_inicio_real: '07:35',
+          tolerancia_minutos: 15,
+          estado_turno: 'en_curso',
+          estado_vehiculo_inicio: 'operativo'
+        },
+        {
+          id_turno: 2,
+          id_conductor: 2,
+          id_vehiculo: 2,
+          id_recorrido: 3,
+          fecha_turno: today,
+          hora_inicio_plan: '08:00',
+          hora_fin_plan: '16:00',
+          hora_inicio_real: '08:05',
+          tolerancia_minutos: 15,
+          estado_turno: 'en_curso',
+          estado_vehiculo_inicio: 'operativo'
+        },
+        {
+          id_turno: 3,
+          id_conductor: 2,
+          id_vehiculo: 3,
+          id_recorrido: 5,
+          fecha_turno: today,
+          hora_inicio_plan: '08:15',
+          hora_fin_plan: '16:15',
+          hora_inicio_real: '08:18',
+          tolerancia_minutos: 15,
+          estado_turno: 'en_curso',
+          estado_vehiculo_inicio: 'operativo'
+        },
+        {
+          id_turno: 4,
+          id_conductor: 2,
+          id_vehiculo: 4,
+          id_recorrido: 2,
+          fecha_turno: today,
+          hora_inicio_plan: '05:45',
+          hora_fin_plan: '07:30',
+          hora_inicio_real: '05:50',
+          hora_fin_real: '07:20',
+          tolerancia_minutos: 15,
+          estado_turno: 'finalizado',
+          estado_vehiculo_inicio: 'operativo',
+          estado_vehiculo_fin: 'operativo'
+        }
+      ];
+
+      await ShiftModel.bulkCreate(shiftsData);
+    }
+
+    /*
+     * =========================================================
+     * 8. VIAJES
      * Tres buses circulando y uno finalizado.
      * =========================================================
      */
@@ -431,6 +503,7 @@ async function seedDatabase() {
     console.log('6 recorridos creados.');
     console.log('10 paraderos creados.');
     console.log('10 vehículos creados.');
+    console.log('4 turnos creados.');
     console.log('3 viajes activos y 1 viaje finalizado creados.');
     console.log('Usuario pasajero demo: user@voybus.cl / Clave123!');
     console.log('Usuario conductor demo: conductor@voybus.cl / Chofer123!');
