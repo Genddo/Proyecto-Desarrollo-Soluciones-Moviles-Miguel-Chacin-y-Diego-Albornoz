@@ -243,3 +243,115 @@ Para verificar de forma integral el correcto funcionamiento de todos los módulo
 
 ## Autor(es)
 Miguel Chacin y Diego Albornoz
+
+---
+
+## Actualizacion del proyecto - Modulos administrativos y notificaciones (diciembre de 2026)
+
+Esta seccion complementa la documentacion original sin sustituir los modulos de pasajeros, conductores, acceso y red de transporte descritos anteriormente. Corresponde a las funcionalidades integradas y probadas manualmente durante el desarrollo.
+
+### Modulos administrativos
+
+| Codigo | Modulo | Funcionalidades principales |
+| --- | --- | --- |
+| **ADM-01** | Administracion de red | Gestion de lineas, recorridos, paraderos y asociaciones entre ellos. |
+| **ADM-02** | Administracion de flota | Alta y actualizacion de conductores y vehiculos, incluidos sus estados operativos. |
+| **ADM-03** | Planificacion de turnos y viajes | Asignaciones de conductor, vehiculo y recorrido; viajes planificados, horarios, tolerancias y control de cumplimiento. |
+| **ADM-04** | Monitoreo de la operacion | Visualizacion de viajes en curso, ultima posicion GPS, datos del viaje, incidencias y solicitudes de parada. |
+
+El acceso a las funciones administrativas se realiza mediante una cuenta con rol `admin`. La interfaz incluye las pantallas `AdminNetworkScreen`, `AdminFleetScreen`, `AdminShiftsScreen` y `AdminMonitoringScreen`.
+
+### Notificaciones
+
+- **NTF-01:** avisos destinados a pasajeros, asociados al viaje y otros eventos de su uso de la aplicacion.
+- **NTF-02:** avisos destinados a conductores.
+- **NTF-03:** alertas administrativas por turnos atrasados, incidencias, vehiculos fuera de servicio y ubicaciones GPS desactualizadas. Los avisos pueden marcarse como leidos y se evita la duplicacion de un mismo evento al consultar nuevamente.
+
+Las notificaciones administrativas se consultan desde la pantalla **Avisos y Notificaciones**. La API expone `GET /api/notifications/admin` para usuarios autorizados con rol de administrador.
+
+### Endpoints administrativos incorporados
+
+Todos utilizan el prefijo `http://localhost:8080/api` en desarrollo. Los endpoints administrativos indicados a continuacion requieren autenticacion con token y rol `admin`.
+
+| Metodo | Ruta | Uso |
+| --- | --- | --- |
+| GET | `/admin/network/...` | Consultas de administracion de red; operaciones adicionales definidas en `adminNetwork.routes.js`. |
+| GET | `/admin/fleet/drivers` | Listar conductores. |
+| POST | `/admin/fleet/drivers` | Crear conductor. |
+| PUT | `/admin/fleet/drivers/:id` | Actualizar conductor. |
+| GET | `/admin/fleet/vehicles` | Listar vehiculos. |
+| POST | `/admin/fleet/vehicles` | Crear vehiculo. |
+| PUT | `/admin/fleet/vehicles/:id` | Actualizar vehiculo. |
+| GET | `/admin/fleet/shifts` | Consultar turnos y viajes planificados. |
+| POST | `/admin/fleet/shifts` | Crear turno. |
+| PUT | `/admin/fleet/shifts/:id` | Actualizar turno. |
+| GET | `/admin/monitoring` | Consultar monitoreo de la operacion. |
+| GET | `/notifications/admin` | Consultar alertas del administrador. |
+
+Las operaciones del conductor para iniciar y finalizar turnos estan bajo `/api/shifts/start` y `/api/shifts/end`. Para iniciar y finalizar viajes se utilizan `/api/trips/start` y `/api/trips/end`. La vinculacion manual de pasajeros utiliza **`POST /api/passenger/link`**.
+
+### Configuracion de Expo para dispositivos fisicos
+
+El cliente Axios del proyecto utiliza `EXPO_PUBLIC_API_URL` cuando esta definida; si no existe, utiliza `http://localhost:8080/api`. Por ello, al usar un telefono fisico, se debe configurar la direccion IP alcanzable del computador donde se ejecuta el backend.
+
+En la carpeta `frontend`, crear un archivo `.env` local (no subirlo a Git) con este formato:
+
+```env
+EXPO_PUBLIC_API_URL=http://IP_DEL_COMPUTADOR:8080/api
+```
+
+Reemplazar `IP_DEL_COMPUTADOR` por su IPv4 de red local. Para consultar dicha IP en Windows, ejecutar `ipconfig`. El telefono debe poder acceder al backend por la red y el firewall debe permitir el puerto utilizado.
+
+Iniciar Expo desde `frontend` mediante:
+
+```powershell
+npx expo start --tunnel --clear
+```
+
+El tunel facilita la conexion de Expo Go con Metro, **pero no publica automaticamente la API del backend**. El telefono debe seguir teniendo conectividad con la direccion definida en `EXPO_PUBLIC_API_URL`.
+
+### Inicializacion y conservacion de datos
+
+**Advertencia:** el script `backend/src/database/seed.js` contiene `sequelize.sync({ force: true })`. Por lo tanto, **no debe ejecutarse sobre una base de datos que se desee conservar**, ya que recrea las tablas y puede eliminar informacion existente. Utilizarlo solamente para preparar una base nueva de demostracion y conservar un respaldo de cualquier base con datos de trabajo.
+
+El archivo SQLite local y los archivos `.env` no se incluyen normalmente en Git. Para preparar una instalacion nueva deben verificarse el proceso de inicializacion, las variables de entorno necesarias y la existencia de usuarios de demostracion. El archivo `backend/src/database/createAdmin.js` proporciona una utilidad adicional relacionada con la cuenta administrativa; revisar sus requisitos antes de ejecutarla.
+
+### Pruebas funcionales realizadas
+
+Se ejecutaron manualmente, entre otras, las siguientes verificaciones:
+
+1. **ADM-01 y ADM-02:** consulta y mantenimiento de la red y la flota desde la aplicacion.
+2. **ADM-03:** creacion de turnos y viajes planificados, inicio y cierre de turnos, tolerancias y justificaciones.
+3. **ADM-04:** aparicion de vehiculos al iniciar viajes y desaparicion al finalizarlos; deteccion de ubicaciones GPS recientes y atrasadas; visualizacion de incidencias y solicitudes de parada.
+4. **VIA-01/VIA-02:** vinculacion manual a un vehiculo con viaje activo y envio de una solicitud de parada; rechazo de vinculacion a un vehiculo sin viaje activo.
+5. **VEH-01:** rechazo de intentos de reiniciar o volver a finalizar viajes ya finalizados.
+6. **Turnos:** rechazo de inicios o cierres duplicados y de inicio de turnos en fechas distintas de la programada.
+7. **NTF-03:** recepcion de incidencias, alertas de turnos y vehiculos fuera de servicio, alertas por GPS atrasado, marcado de avisos como leidos y ausencia de duplicados al refrescar.
+
+Estas pruebas corresponden a escenarios manuales en el entorno de desarrollo; no sustituyen pruebas automatizadas, de concurrencia, seguridad o rendimiento.
+
+### Simulacion de ubicaciones GPS
+
+El backend cuenta con un simulador para los viajes de demostracion que actualiza ubicaciones periodicamente. Para comprobar el comportamiento ante GPS atrasado, puede suspenderse temporalmente **en PowerShell, desde `backend`**, con:
+
+```powershell
+$env:VOYBUS_DISABLE_GPS_SIMULATOR="1"
+npm run dev
+```
+
+Para volver a la operacion simulada habitual, detener el servidor y ejecutar:
+
+```powershell
+Remove-Item Env:VOYBUS_DISABLE_GPS_SIMULATOR -ErrorAction SilentlyContinue
+npm run dev
+```
+
+Las pruebas con ubicaciones simuladas no equivalen a validar seguimiento GPS en buses reales.
+
+### Estado de desarrollo y consideraciones para la entrega
+
+- Los principales flujos de los modulos ADM-01 a ADM-04 y NTF-03 fueron probados manualmente.
+- Hay mejoras de seguridad pendientes, especialmente autorizacion de operaciones segun el usuario autenticado, configuracion de secretos JWT y recuperacion de cuentas; el sistema debe considerarse un **prototipo academico**, no un servicio listo para produccion publica.
+- Se recomienda una prueba de instalacion limpia en otro equipo antes de entregar.
+- No publicar contraseñas reales, tokens, archivos `.env` ni bases de datos privadas. Las credenciales de demostracion deben entregarse por un canal apropiado y cambiarse si el entorno deja de ser exclusivamente academico.
+- La version de referencia del desarrollo esta respaldada en la rama Git `MiguelChacin` (commit `85c7f6f`); confirmar la integracion con la rama principal antes de la entrega conjunta.
