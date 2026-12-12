@@ -1,3 +1,4 @@
+
 const sequelize = require('../config/database');
 
 const User = require('./user.model');
@@ -16,11 +17,14 @@ const StopFavorite = require('./stopFavorite.model');
 const Shift = require('./shift.model');
 const VehicleIncident = require('./vehicleIncident.model');
 
+// Registra el modelo utilizado por el servicio de notificaciones
+const Notification = require('./notification.model');
+
 // =====================================================
 // RED DE TRANSPORTE
 // =====================================================
 
-// Una línea posee varios recorridos.
+// Una línea posee varios recorridos
 Line.hasMany(Route, {
   foreignKey: 'id_linea',
   as: 'recorridos',
@@ -31,7 +35,7 @@ Route.belongsTo(Line, {
   as: 'linea',
 });
 
-// Un recorrido posee paraderos ordenados.
+// Un recorrido posee paraderos ordenados
 Route.hasMany(RouteStop, {
   foreignKey: 'id_recorrido',
   as: 'paraderosRecorrido',
@@ -42,7 +46,7 @@ RouteStop.belongsTo(Route, {
   as: 'recorrido',
 });
 
-// Un paradero puede pertenecer a varios recorridos.
+// Un paradero puede pertenecer a varios recorridos
 Stop.hasMany(RouteStop, {
   foreignKey: 'id_paradero',
   as: 'recorridosParadero',
@@ -125,7 +129,7 @@ StopRequest.belongsTo(Stop, {
 // PARADEROS FAVORITOS
 // =====================================================
 
-// Un usuario puede guardar varios paraderos favoritos.
+// Un usuario puede guardar varios paraderos favoritos
 User.hasMany(StopFavorite, {
   foreignKey: 'id_usuario',
   as: 'paraderosFavoritos',
@@ -136,7 +140,6 @@ StopFavorite.belongsTo(User, {
   as: 'usuario',
 });
 
-// Un paradero puede ser favorito de varios usuarios.
 Stop.hasMany(StopFavorite, {
   foreignKey: 'id_paradero',
   as: 'favoritos',
@@ -211,6 +214,10 @@ VehicleIncident.belongsTo(Shift, {
   as: 'turno',
 });
 
+// =====================================================
+// EXPORTACIÓN DE MODELOS
+// =====================================================
+
 module.exports = {
   sequelize,
 
@@ -229,4 +236,7 @@ module.exports = {
   StopFavorite,
   Shift,
   VehicleIncident,
+
+  // Disponible para notification.service.js
+  Notification,
 };

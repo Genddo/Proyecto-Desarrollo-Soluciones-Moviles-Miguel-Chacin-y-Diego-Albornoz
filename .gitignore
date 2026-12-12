@@ -1,5 +1,34 @@
+
+# Dependencias
 node_modules/
+**/node_modules/
+
+# Variables de entorno y credenciales
 .env
+.env.*
+!.env.example
+
+# Bases de datos locales
 *.sqlite
-.DS_Store
+*.sqlite3
+*.db
+
+# Archivos generados por Expo
 .expo/
+dist/
+dist-diagnostico/
+web-build/
+
+# Archivos de pruebas y compilacion
+coverage/
+*.log
+
+# Archivos temporales y respaldos
+*.zip
+*.tmp
+.DS_Store
+Thumbs.db
+
+# Archivos de configuracion local
+.vscode/
+.idea/

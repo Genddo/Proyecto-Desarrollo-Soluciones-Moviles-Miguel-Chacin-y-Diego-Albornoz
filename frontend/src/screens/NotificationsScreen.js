@@ -1,3 +1,4 @@
+
 import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
@@ -15,94 +16,189 @@ import { usePreferences } from '../context/PreferencesContext';
 
 export default function NotificationsScreen({ navigation }) {
   const { activeColors } = usePreferences();
+
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [role, setRole] = useState('invitado');
+  const [errorMessage, setErrorMessage] = useState('');
 
+  // Consulta las notificaciones correspondientes al usuario actual.
   const loadNotifications = async () => {
     try {
-      const storedUser = await AsyncStorage.getItem('voybus_user');
-      const storedLink = await AsyncStorage.getItem('voybus_active_link_id');
+      setErrorMessage('');
 
-      const parsedUser = storedUser ? JSON.parse(storedUser) : null;
-      const userId = parsedUser?.id_usuario || parsedUser?.id || null;
-      const userRole = (parsedUser?.rol || 'invitado').toLowerCase();
+      const storedUser = await AsyncStorage.getItem('voybus_user');
+      const storedLink = await AsyncStorage.getItem(
+        'voybus_active_link_id'
+      );
+
+      const parsedUser = storedUser
+        ? JSON.parse(storedUser)
+        : null;
+
+      const userId =
+        parsedUser?.id_usuario || parsedUser?.id || null;
+
+      const userRole = String(
+        parsedUser?.rol || 'invitado'
+      ).toLowerCase();
+
       setRole(userRole);
 
-      if (userRole === 'conductor') {
-        const response = await api.get('/notifications/driver', {
-          params: { id_conductor: userId || 1 },
-        });
-        if (response.data?.success) {
-          setNotifications(response.data.data || []);
-        }
-      } else {
-        const params = {};
-        if (userId) params.id_usuario = userId;
-        if (storedLink) params.id_vinculacion = Number(storedLink);
+      let response;
 
-        const response = await api.get('/notifications/passenger', { params });
-        if (response.data?.success) {
-          setNotifications(response.data.data || []);
+      if (userRole === 'admin') {
+        // NTF-03: Avisos de supervisión administrativa.
+        response = await api.get('/notifications/admin');
+      } else if (userRole === 'conductor') {
+        // NTF-02: Avisos relacionados con el conductor.
+        response = await api.get('/notifications/driver', {
+          params: {
+            id_conductor: userId,
+          },
+        });
+      } else {
+        // NTF-01: Avisos del pasajero y su bus vinculado.
+        const params = {};
+
+        if (userId) {
+          params.id_usuario = userId;
         }
+
+        if (storedLink) {
+          params.id_vinculacion = Number(storedLink);
+        }
+
+        response = await api.get('/notifications/passenger', {
+          params,
+        });
+      }
+
+      if (response.data?.success) {
+        const list = response.data.data;
+
+        setNotifications(
+          Array.isArray(list) ? list : []
+        );
+      } else {
+        setErrorMessage(
+          'No se pudieron obtener las notificaciones.'
+        );
       }
     } catch (error) {
-      // Mantiene lista actual si falla red
+      console.error(
+        'Error al consultar notificaciones:',
+        error.response?.data || error.message
+      );
+
+      setErrorMessage(
+        error.response?.data?.message ||
+        error.response?.data?.error ||
+        'No fue posible cargar los avisos. Revisa la conexión.'
+      );
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
   };
 
+  // Actualiza la lista al abrir la pantalla y cada 7 segundos.
   useFocusEffect(
     useCallback(() => {
+      setLoading(true);
       loadNotifications();
-      const interval = setInterval(loadNotifications, 7000);
+
+      const interval = setInterval(() => {
+        loadNotifications();
+      }, 7000);
+
       return () => clearInterval(interval);
     }, [])
   );
 
+  // Marca el aviso como leído y abre el módulo correspondiente.
   const handlePressNotification = async (item) => {
     try {
       if (!item.leida) {
-        await api.patch(`/notifications/${item.id_notificacion}/read`);
+        await api.patch(
+          `/notifications/${item.id_notificacion}/read`
+        );
+
+        setNotifications((current) =>
+          current.map((notification) =>
+            notification.id_notificacion ===
+            item.id_notificacion
+              ? { ...notification, leida: 1 }
+              : notification
+          )
+        );
       }
-    } catch (e) {
-      // Ignora si ya estaba marcada
+    } catch (error) {
+      console.error(
+        'No se pudo marcar la notificación como leída:',
+        error.response?.data || error.message
+      );
     }
 
-    if (role === 'conductor' || item.destinatario_tipo === 'conductor') {
+    if (role === 'admin') {
+      // NTF-03: Abre el monitoreo para revisar el evento.
+      navigation.navigate('AdminMonitoring');
+    } else if (role === 'conductor') {
       navigation.navigate('Driver');
-    } else if (item.tipo_evento === 'linea_favorita_suspendida' && item.id_linea) {
-      navigation.navigate('LineDetail', { idLinea: item.id_linea });
+    } else if (
+      item.tipo_evento === 'linea_favorita_suspendida' &&
+      item.id_linea
+    ) {
+      navigation.navigate('LineDetail', {
+        idLinea: item.id_linea,
+      });
     } else {
       navigation.navigate('Passenger');
     }
   };
 
+  // Presenta las fechas según la configuración del dispositivo.
   const formatDateTime = (iso) => {
     if (!iso) return '';
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return iso;
-    return `${d.toLocaleDateString()} ${d.toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    })}`;
+
+    const date = new Date(iso);
+
+    if (Number.isNaN(date.getTime())) {
+      return String(iso);
+    }
+
+    return (
+      date.toLocaleDateString() +
+      ' ' +
+      date.toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    );
   };
 
+  // Describe el tipo de avisos que recibe cada rol.
   const subtitleText =
-    role === 'conductor'
-      ? 'Perspectiva conductor: turnos, estado del vehículo, GPS e incidencias.'
+    role === 'admin'
+      ? 'Alertas de turnos, incidencias, vehículos y señal GPS.'
+      : role === 'conductor'
+      ? 'Avisos de turnos, estado del vehículo y operación.'
       : role === 'invitado'
-      ? 'Modo invitado: recibes avisos de tu viaje actual.'
-      : 'Recibes avisos de tu viaje actual y tus líneas favoritas.';
+      ? 'Modo invitado: avisos de tu viaje actual.'
+      : 'Avisos de tu viaje actual y tus líneas favoritas.';
+
+  const unreadCount = notifications.filter(
+    (item) => !item.leida
+  ).length;
 
   return (
     <ScrollView
       contentContainerStyle={[
         styles.container,
-        { backgroundColor: activeColors.background },
+        {
+          backgroundColor: activeColors.background,
+        },
       ]}
       refreshControl={
         <RefreshControl
@@ -114,21 +210,56 @@ export default function NotificationsScreen({ navigation }) {
         />
       }
     >
-      <Text style={[styles.title, { color: activeColors.text }]}>
+      <Text
+        style={[
+          styles.title,
+          { color: activeColors.text },
+        ]}
+      >
         Avisos y Notificaciones
       </Text>
 
-      <Text style={[styles.subtitle, { color: activeColors.text }]}>
+      <Text
+        style={[
+          styles.subtitle,
+          { color: activeColors.text },
+        ]}
+      >
         {subtitleText}
       </Text>
 
-      {loading ? (
-        <ActivityIndicator
-          size="large"
-          color={activeColors.text}
-          style={{ marginTop: 24 }}
-        />
-      ) : notifications.length === 0 ? (
+      {role === 'admin' && (
+        <View
+          style={[
+            styles.summaryCard,
+            {
+              backgroundColor: activeColors.surface,
+              borderColor: activeColors.border,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.summaryTitle,
+              { color: activeColors.text },
+            ]}
+          >
+            Panel de alertas administrativas
+          </Text>
+
+          <Text
+            style={[
+              styles.summaryText,
+              { color: activeColors.text },
+            ]}
+          >
+            {unreadCount} sin leer ·{' '}
+            {notifications.length} registradas
+          </Text>
+        </View>
+      )}
+
+      {!!errorMessage && (
         <View
           style={[
             styles.emptyCard,
@@ -138,7 +269,56 @@ export default function NotificationsScreen({ navigation }) {
             },
           ]}
         >
-          <Text style={[styles.emptyText, { color: activeColors.text }]}>
+          <Text
+            style={[
+              styles.emptyText,
+              { color: activeColors.text },
+            ]}
+          >
+            {errorMessage}
+          </Text>
+
+          <TouchableOpacity
+            style={styles.retryButton}
+            onPress={() => {
+              setLoading(true);
+              loadNotifications();
+            }}
+          >
+            <Text
+              style={{
+                color: activeColors.primary,
+                fontWeight: 'bold',
+              }}
+            >
+              Reintentar
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {loading ? (
+        <ActivityIndicator
+          size="large"
+          color={activeColors.primary}
+          style={{ marginTop: 24 }}
+        />
+      ) : notifications.length === 0 && !errorMessage ? (
+        <View
+          style={[
+            styles.emptyCard,
+            {
+              backgroundColor: activeColors.surface,
+              borderColor: activeColors.border,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.emptyText,
+              { color: activeColors.text },
+            ]}
+          >
             No tienes avisos nuevos por el momento.
           </Text>
         </View>
@@ -159,35 +339,62 @@ export default function NotificationsScreen({ navigation }) {
             onPress={() => handlePressNotification(item)}
           >
             <View style={styles.cardHeader}>
-              <Text style={[styles.cardTitle, { color: activeColors.text }]}>
+              <Text
+                style={[
+                  styles.cardTitle,
+                  { color: activeColors.text },
+                ]}
+              >
                 {item.titulo}
               </Text>
+
               {!item.leida && (
                 <View
                   style={[
                     styles.unreadBadge,
-                    { backgroundColor: activeColors.primary },
+                    {
+                      backgroundColor:
+                        activeColors.primary,
+                    },
                   ]}
                 >
-                  <Text
-                    style={[styles.unreadText, { color: activeColors.text }]}
-                  >
+                  <Text style={styles.unreadText}>
                     Nuevo
                   </Text>
                 </View>
               )}
             </View>
 
-            <Text style={[styles.cardDesc, { color: activeColors.text }]}>
+            <Text
+              style={[
+                styles.cardDesc,
+                { color: activeColors.text },
+              ]}
+            >
               {item.descripcion}
             </Text>
 
             <View style={styles.cardFooter}>
-              <Text style={[styles.dateText, { color: activeColors.text }]}>
+              <Text
+                style={[
+                  styles.dateText,
+                  { color: activeColors.text },
+                ]}
+              >
                 {formatDateTime(item.fecha_hora)}
               </Text>
-              <Text style={[styles.linkText, { color: activeColors.text }]}>
-                {role === 'conductor' ? 'Ir al panel →' : 'Ver detalle →'}
+
+              <Text
+                style={[
+                  styles.linkText,
+                  { color: activeColors.primary },
+                ]}
+              >
+                {role === 'admin'
+                  ? 'Ver monitoreo →'
+                  : role === 'conductor'
+                  ? 'Ir al panel →'
+                  : 'Ver detalle →'}
               </Text>
             </View>
           </TouchableOpacity>
@@ -212,6 +419,20 @@ const styles = StyleSheet.create({
     opacity: 0.85,
     marginBottom: 16,
   },
+  summaryCard: {
+    padding: 14,
+    borderWidth: 1,
+    borderRadius: 12,
+    marginBottom: 16,
+  },
+  summaryTitle: {
+    fontSize: 15,
+    fontWeight: 'bold',
+    marginBottom: 5,
+  },
+  summaryText: {
+    fontSize: 13,
+  },
   emptyCard: {
     padding: 20,
     borderRadius: 12,
@@ -220,6 +441,9 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     fontSize: 14,
+  },
+  retryButton: {
+    marginTop: 12,
   },
   card: {
     padding: 14,
@@ -256,10 +480,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
   },
   dateText: {
     fontSize: 11,
     opacity: 0.75,
+    flex: 1,
   },
   linkText: {
     fontSize: 12,

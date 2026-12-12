@@ -10,7 +10,8 @@ function requireAuth(req, res, next) {
     ) {
       return res.status(401).json({
         success: false,
-        message: 'Debes iniciar sesión para realizar esta acción.',
+        message:
+          'Debes iniciar sesión para realizar esta acción.',
       });
     }
 
@@ -31,11 +32,44 @@ function requireAuth(req, res, next) {
   } catch (error) {
     return res.status(401).json({
       success: false,
-      message: 'La sesión no es válida o ha expirado.',
+      message:
+        'La sesión no es válida o ha expirado.',
     });
   }
 }
 
+function requireRole(...allowedRoles) {
+  return (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({
+        success: false,
+        message:
+          'Debes iniciar sesión para realizar esta acción.',
+      });
+    }
+
+    const userRole = String(
+      req.user.rol || ''
+    ).toLowerCase();
+
+    const roles = allowedRoles.map(
+      (role) =>
+        String(role).toLowerCase()
+    );
+
+    if (!roles.includes(userRole)) {
+      return res.status(403).json({
+        success: false,
+        message:
+          'No tienes permisos para realizar esta acción.',
+      });
+    }
+
+    next();
+  };
+}
+
 module.exports = {
   requireAuth,
+  requireRole,
 };
