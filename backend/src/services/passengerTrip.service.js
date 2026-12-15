@@ -1,4 +1,3 @@
-
 const {
   Trip,
   TripLocation,
@@ -44,6 +43,44 @@ function distanceMeters(lat1, lon1, lat2, lon2) {
 }
 
 class PassengerTripService {
+  // Consulta la vinculación activa del pasajero si existe.
+  async getActiveLink(id_usuario) {
+    const passengerId = Number(id_usuario);
+    if (!Number.isInteger(passengerId) || passengerId <= 0) {
+      return null;
+    }
+
+    const activeLink = await TripLink.findOne({
+      where: {
+        id_usuario: passengerId,
+        activa: 1,
+      },
+      order: [['id_vinculacion', 'DESC']],
+    });
+
+    if (!activeLink) {
+      return null;
+    }
+
+    const trip = await Trip.findByPk(activeLink.id_viaje);
+    if (!trip || trip.estado !== 'en_curso') {
+      activeLink.activa = 0;
+      activeLink.fecha_hora_fin = new Date().toISOString();
+      await activeLink.save();
+      return null;
+    }
+
+    const vehicle = Vehicle
+      ? await Vehicle.findByPk(trip.id_vehiculo)
+      : null;
+
+    return {
+      ...activeLink.toJSON(),
+      codigo_vehiculo:
+        vehicle?.identificador || `Viaje #${trip.id_viaje}`,
+    };
+  }
+
   // VIA-01: Vincula al pasajero únicamente con el vehículo solicitado.
   async linkToVehicle(data) {
     const {
@@ -124,20 +161,44 @@ class PassengerTripService {
       );
     }
 
-    // Desactiva vinculaciones anteriores de este pasajero.
+    // VIA-01: Cada pasajero solo puede tener una vinculación activa a la vez.
     if (passengerId !== null) {
-      await TripLink.update(
-        {
-          activa: 0,
-          fecha_hora_fin: new Date().toISOString(),
+      const existingActiveLink = await TripLink.findOne({
+        where: {
+          id_usuario: passengerId,
+          activa: 1,
         },
-        {
-          where: {
-            id_usuario: passengerId,
-            activa: 1,
-          },
+        order: [['id_vinculacion', 'DESC']],
+      });
+
+      if (existingActiveLink) {
+        const existingTrip = await Trip.findByPk(
+          existingActiveLink.id_viaje
+        );
+        if (existingTrip && existingTrip.estado === 'en_curso') {
+          const existingVehicle = await Vehicle.findByPk(
+            existingTrip.id_vehiculo
+          );
+          const currentBusLabel =
+            existingVehicle?.identificador ||
+            `viaje #${existingTrip.id_viaje}`;
+          throw new Error(
+            `Ya tienes una vinculación activa en ${currentBusLabel}. Debes desvincular el viaje actual antes de vincularte a otro vehículo.`
+          );
         }
-      );
+
+        await TripLink.update(
+          {
+            activa: 0,
+            fecha_hora_fin: new Date().toISOString(),
+          },
+          {
+            where: {
+              id_vinculacion: existingActiveLink.id_vinculacion,
+            },
+          }
+        );
+      }
     }
 
     // Registra la vinculación con los campos reales del modelo.
@@ -150,7 +211,36 @@ class PassengerTripService {
       fecha_hora_inicio: new Date().toISOString(),
     });
 
-    return tripLink;
+    return {
+      ...tripLink.toJSON(),
+      codigo_vehiculo: vehicle.identificador,
+      patente: vehicle.patente,
+    };
+  }
+
+  // VIA-01: Finaliza/desvincula una vinculación activa del pasajero.
+  async unlinkFromTrip(id_vinculacion) {
+    const linkId = Number(id_vinculacion);
+    if (!Number.isInteger(linkId) || linkId <= 0) {
+      throw new Error('Identificador de vinculación no válido.');
+    }
+
+    const link = await TripLink.findByPk(linkId);
+    if (!link) {
+      throw new Error('Vinculación no encontrada.');
+    }
+
+    if (Number(link.activa) === 1) {
+      link.activa = 0;
+      link.fecha_hora_fin = new Date().toISOString();
+      await link.save();
+    }
+
+    return {
+      id_vinculacion: link.id_vinculacion,
+      activa: 0,
+      fecha_hora_fin: link.fecha_hora_fin,
+    };
   }
 
   // VIA-02: Registra una solicitud digital de parada.
@@ -174,6 +264,18 @@ class PassengerTripService {
       );
     }
 
+    const stopId = Number(id_paradero);
+    if (!Number.isInteger(stopId) || stopId <= 0) {
+      throw new Error('Debes indicar un paradero válido.');
+    }
+
+    if (Stop) {
+      const stopExists = await Stop.findByPk(stopId);
+      if (!stopExists) {
+        throw new Error(`El paradero #${stopId} no existe.`);
+      }
+    }
+
     // Evita solicitudes pendientes duplicadas.
     const existingOpen = await StopRequest.findOne({
       where: {
@@ -190,7 +292,7 @@ class PassengerTripService {
 
     const stopRequest = await StopRequest.create({
       id_vinculacion,
-      id_paradero: Number(id_paradero),
+      id_paradero: stopId,
       fecha_hora: new Date().toISOString(),
       estado: 'enviada',
       motivo_cierre: null,
@@ -219,6 +321,16 @@ class PassengerTripService {
       throw new Error(
         'Viaje asociado no encontrado.'
       );
+    }
+
+    const vehicle = Vehicle
+      ? await Vehicle.findByPk(trip.id_vehiculo)
+      : null;
+
+    if (trip.estado === 'finalizado' && Number(link.activa) === 1) {
+      link.activa = 0;
+      link.fecha_hora_fin = new Date().toISOString();
+      await link.save();
     }
 
     // Obtiene la última solicitud de esta vinculación.
@@ -258,6 +370,9 @@ class PassengerTripService {
     if (!request) {
       return {
         solicitud: null,
+        id_vinculacion: link.id_vinculacion,
+        vinculacion_activa: Number(link.activa) === 1,
+        codigo_vehiculo: vehicle?.identificador || '',
         estado_viaje: trip.estado,
         ubicacion_atrasada: ubicacionAtrasada,
         aviso_ubicacion: avisoUbicacion,
@@ -392,6 +507,9 @@ class PassengerTripService {
         motivo_cierre:
           request.motivo_cierre || null,
       },
+      id_vinculacion: link.id_vinculacion,
+      vinculacion_activa: Number(link.activa) === 1,
+      codigo_vehiculo: vehicle?.identificador || '',
       estado_viaje: trip.estado,
       ubicacion_atrasada: ubicacionAtrasada,
       aviso_ubicacion: avisoUbicacion,

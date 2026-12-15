@@ -14,8 +14,81 @@ import {
   View,
 } from 'react-native';
 
+import MapView, { Marker } from 'react-native-maps';
+
 import api from '../services/api';
 import { COLORS } from '../theme/colors';
+
+const DEFAULT_STOP_COORDS = {
+  latitude: -23.6509,
+  longitude: -70.3980,
+};
+
+const LINE_COLOR_OPTIONS = [
+  // Rojos y corales
+  { label: 'Rojo intenso', hex: '#D62828' },
+  { label: 'Rojo vivo', hex: '#E63946' },
+  { label: 'Carmesí', hex: '#C1121F' },
+  { label: 'Coral', hex: '#F25C54' },
+  { label: 'Salmón', hex: '#FF8A80' },
+  { label: 'Granate', hex: '#780000' },
+
+  // Naranjos y ámbar
+  { label: 'Naranjo', hex: '#F77F00' },
+  { label: 'Mandarina', hex: '#FB8500' },
+  { label: 'Ámbar', hex: '#F59E0B' },
+  { label: 'Durazno', hex: '#FFAD69' },
+  { label: 'Terracota', hex: '#E07A5F' },
+  { label: 'Calabaza', hex: '#D97706' },
+
+  // Amarillos y limas
+  { label: 'Amarillo', hex: '#FFD166' },
+  { label: 'Oro', hex: '#EAB308' },
+  { label: 'Mostaza', hex: '#D4A373' },
+  { label: 'Limón', hex: '#D9F99D' },
+  { label: 'Lima', hex: '#8AC926' },
+  { label: 'Chartreuse', hex: '#84CC16' },
+
+  // Verdes
+  { label: 'Verde', hex: '#2A9D8F' },
+  { label: 'Esmeralda', hex: '#10B981' },
+  { label: 'Bosque', hex: '#15803D' },
+  { label: 'Menta', hex: '#52B788' },
+  { label: 'Oliva', hex: '#65A30D' },
+  { label: 'Pino', hex: '#1B4332' },
+
+  // Turquesas y celestes
+  { label: 'Celeste', hex: '#90E0EF' },
+  { label: 'Turquesa', hex: '#00B4D8' },
+  { label: 'Cian', hex: '#06B6D4' },
+  { label: 'Aguamarina', hex: '#48CAE4' },
+  { label: 'Cerúleo', hex: '#0284C7' },
+  { label: 'Glaciar', hex: '#BAE6FD' },
+
+  // Azules e índigos
+  { label: 'Azul', hex: '#0077B6' },
+  { label: 'Cobalto', hex: '#1D4ED8' },
+  { label: 'Zafiro', hex: '#2563EB' },
+  { label: 'Marino', hex: '#023E8A' },
+  { label: 'Índigo', hex: '#4F46E5' },
+  { label: 'Medianoche', hex: '#1E3A8A' },
+
+  // Morados, violetas y rosados
+  { label: 'Morado', hex: '#8338EC' },
+  { label: 'Violeta', hex: '#7C3AED' },
+  { label: 'Lavanda', hex: '#A78BFA' },
+  { label: 'Púrpura', hex: '#6D28D9' },
+  { label: 'Magenta', hex: '#C026D3' },
+  { label: 'Rosado', hex: '#FF4D6D' },
+
+  // Marrones y neutros
+  { label: 'Fucsia', hex: '#EC4899' },
+  { label: 'Café', hex: '#7F4F24' },
+  { label: 'Chocolate', hex: '#582F0E' },
+  { label: 'Pizarra', hex: '#475569' },
+  { label: 'Carbón', hex: '#334155' },
+  { label: 'Grafito', hex: '#1E293B' },
+];
 
 const INITIAL_LINE = {
   codigo: '',
@@ -27,8 +100,8 @@ const INITIAL_LINE = {
 const INITIAL_STOP = {
   codigo: '',
   nombre: '',
-  latitud: '',
-  longitud: '',
+  latitud: String(DEFAULT_STOP_COORDS.latitude),
+  longitud: String(DEFAULT_STOP_COORDS.longitude),
   activo: 1,
 };
 
@@ -62,6 +135,12 @@ export default function AdminNetworkScreen() {
   const [editingStop, setEditingStop] = useState(null);
   const [savingStop, setSavingStop] = useState(false);
   const [stopForm, setStopForm] = useState(INITIAL_STOP);
+  const [mapRegion, setMapRegion] = useState({
+    latitude: DEFAULT_STOP_COORDS.latitude,
+    longitude: DEFAULT_STOP_COORDS.longitude,
+    latitudeDelta: 0.015,
+    longitudeDelta: 0.015,
+  });
 
   // Controla el formulario de recorridos
   const [routeModalVisible, setRouteModalVisible] = useState(false);
@@ -141,7 +220,7 @@ export default function AdminNetworkScreen() {
     setLineForm({
       codigo: line.codigo ?? '',
       nombre: line.nombre ?? '',
-      color: line.color ?? '#90E0EF',
+      color: (line.color ?? '#90E0EF').toUpperCase(),
       estado: line.estado ?? 'activo',
     });
 
@@ -172,7 +251,7 @@ export default function AdminNetworkScreen() {
     if (!/^#[0-9A-F]{6}$/i.test(color)) {
       Alert.alert(
         'Color inválido',
-        'Ingresa un color hexadecimal, por ejemplo #90E0EF.'
+        'Selecciona un color de la paleta o ingresa un código hexadecimal válido (ej: #90E0EF).'
       );
       return;
     }
@@ -225,18 +304,40 @@ export default function AdminNetworkScreen() {
   const openCreateStop = () => {
     setEditingStop(null);
     setStopForm({ ...INITIAL_STOP });
+    setMapRegion({
+      latitude: DEFAULT_STOP_COORDS.latitude,
+      longitude: DEFAULT_STOP_COORDS.longitude,
+      latitudeDelta: 0.015,
+      longitudeDelta: 0.015,
+    });
     setStopModalVisible(true);
   };
 
   const openEditStop = (stop) => {
     setEditingStop(stop);
 
+    const parsedLat = Number(stop.latitud);
+    const parsedLng = Number(stop.longitud);
+    const validLat = Number.isFinite(parsedLat)
+      ? parsedLat
+      : DEFAULT_STOP_COORDS.latitude;
+    const validLng = Number.isFinite(parsedLng)
+      ? parsedLng
+      : DEFAULT_STOP_COORDS.longitude;
+
     setStopForm({
       codigo: stop.codigo ?? '',
       nombre: stop.nombre ?? '',
-      latitud: String(stop.latitud ?? ''),
-      longitud: String(stop.longitud ?? ''),
+      latitud: String(validLat),
+      longitud: String(validLng),
       activo: stop.activo ? 1 : 0,
+    });
+
+    setMapRegion({
+      latitude: validLat,
+      longitude: validLng,
+      latitudeDelta: 0.012,
+      longitudeDelta: 0.012,
     });
 
     setStopModalVisible(true);
@@ -247,6 +348,25 @@ export default function AdminNetworkScreen() {
 
     setStopModalVisible(false);
     setEditingStop(null);
+  };
+
+  const handleSelectMapCoordinate = (coordinate) => {
+    if (!coordinate) return;
+
+    const lat = Number(coordinate.latitude).toFixed(6);
+    const lng = Number(coordinate.longitude).toFixed(6);
+
+    setStopForm((current) => ({
+      ...current,
+      latitud: lat,
+      longitud: lng,
+    }));
+
+    setMapRegion((current) => ({
+      ...current,
+      latitude: Number(lat),
+      longitude: Number(lng),
+    }));
   };
 
   // Valida las coordenadas y guarda el paradero
@@ -279,7 +399,7 @@ export default function AdminNetworkScreen() {
       latitud < -90 ||
       latitud > 90
     ) {
-      Alert.alert('Latitud inválida', 'Ingresa una latitud válida.');
+      Alert.alert('Latitud inválida', 'Selecciona una ubicación válida en el mapa.');
       return;
     }
 
@@ -289,7 +409,7 @@ export default function AdminNetworkScreen() {
       longitud < -180 ||
       longitud > 180
     ) {
-      Alert.alert('Longitud inválida', 'Ingresa una longitud válida.');
+      Alert.alert('Longitud inválida', 'Selecciona una ubicación válida en el mapa.');
       return;
     }
 
@@ -748,6 +868,27 @@ export default function AdminNetworkScreen() {
     </Modal>
   );
 
+  const parsedMarkerLat = Number(String(stopForm.latitud).replace(',', '.'));
+  const parsedMarkerLng = Number(String(stopForm.longitud).replace(',', '.'));
+  const markerCoordinate = {
+    latitude: Number.isFinite(parsedMarkerLat)
+      ? parsedMarkerLat
+      : DEFAULT_STOP_COORDS.latitude,
+    longitude: Number.isFinite(parsedMarkerLng)
+      ? parsedMarkerLng
+      : DEFAULT_STOP_COORDS.longitude,
+  };
+
+  const normalizedLineColor = lineForm.color.trim().toUpperCase();
+  const previewLineColor = /^#[0-9A-F]{6}$/i.test(normalizedLineColor)
+    ? normalizedLineColor
+    : '#90E0EF';
+
+  const colorRows = [];
+  for (let i = 0; i < LINE_COLOR_OPTIONS.length; i += 2) {
+    colorRows.push(LINE_COLOR_OPTIONS.slice(i, i + 2));
+  }
+
   // =====================================================
   // PANTALLA PRINCIPAL
   // =====================================================
@@ -837,11 +978,72 @@ export default function AdminNetworkScreen() {
             'Nombre de la línea'
           )}
 
+          <Text style={styles.label}>
+            Color identificador ({LINE_COLOR_OPTIONS.length} tonos)
+          </Text>
+          <Text style={styles.mapHint}>
+            Desliza horizontalmente la paleta y toca un color para elegirlo:
+          </Text>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator
+            nestedScrollEnabled
+            style={styles.colorScroll}
+          >
+            <View>
+              {[0, 1].map((rowIndex) => (
+                <View key={`color-row-${rowIndex}`} style={styles.colorRow}>
+                  {colorRows.map((pair) => {
+                    const option = pair[rowIndex];
+                    if (!option) return null;
+
+                    const isSelected = normalizedLineColor === option.hex;
+
+                    return (
+                      <TouchableOpacity
+                        key={option.hex}
+                        style={[
+                          styles.colorChip,
+                          isSelected && styles.colorChipSelected,
+                        ]}
+                        onPress={() =>
+                          updateForm(setLineForm, 'color', option.hex)
+                        }
+                      >
+                        <View
+                          style={[
+                            styles.colorSwatch,
+                            { backgroundColor: option.hex },
+                          ]}
+                        />
+                        <Text style={styles.colorChipText}>{option.label}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              ))}
+            </View>
+          </ScrollView>
+
+          <View style={styles.colorPreviewRow}>
+            <View
+              style={[
+                styles.colorPreviewBox,
+                { backgroundColor: previewLineColor },
+              ]}
+            />
+            <Text style={styles.colorPreviewText}>
+              Color seleccionado: {normalizedLineColor || '#90E0EF'}
+            </Text>
+          </View>
+
           {formInput(
-            'Color',
+            'Código hexadecimal (opcional)',
             lineForm.color,
             (value) => updateForm(setLineForm, 'color', value),
-            '#90E0EF'
+            '#90E0EF',
+            { autoCapitalize: 'characters' }
           )}
 
           <Text style={styles.label}>Estado</Text>
@@ -878,11 +1080,37 @@ export default function AdminNetworkScreen() {
             'Nombre del paradero'
           )}
 
+          <Text style={styles.label}>Ubicación en el mapa</Text>
+          <Text style={styles.mapHint}>
+            Toca un punto del mapa o mantén presionado y arrastra el marcador.
+          </Text>
+
+          <View style={styles.mapPickerBox}>
+            <MapView
+              style={styles.mapPicker}
+              region={mapRegion}
+              onRegionChangeComplete={setMapRegion}
+              onPress={(event) =>
+                handleSelectMapCoordinate(event.nativeEvent.coordinate)
+              }
+            >
+              <Marker
+                coordinate={markerCoordinate}
+                draggable
+                title={stopForm.nombre || 'Nuevo paradero'}
+                description={stopForm.codigo || 'Ubicación seleccionada'}
+                onDragEnd={(event) =>
+                  handleSelectMapCoordinate(event.nativeEvent.coordinate)
+                }
+              />
+            </MapView>
+          </View>
+
           {formInput(
             'Latitud',
             stopForm.latitud,
             (value) => updateForm(setStopForm, 'latitud', value),
-            '-23.6510',
+            '-23.6509',
             { keyboardType: 'numbers-and-punctuation' }
           )}
 
@@ -1234,6 +1462,81 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     marginBottom: 6,
     marginTop: 8,
+  },
+  mapHint: {
+    fontSize: 12,
+    color: COLORS.text,
+    marginBottom: 8,
+  },
+  colorScroll: {
+    marginBottom: 10,
+  },
+  colorRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 8,
+  },
+  colorChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 8,
+    paddingVertical: 7,
+    paddingHorizontal: 10,
+  },
+  colorChipSelected: {
+    borderColor: COLORS.text,
+    borderWidth: 2,
+    backgroundColor: COLORS.primary,
+  },
+  colorSwatch: {
+    width: 16,
+    height: 16,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: COLORS.text,
+    marginRight: 6,
+  },
+  colorChipText: {
+    fontSize: 12,
+    fontWeight: 'bold',
+    color: COLORS.text,
+  },
+  colorPreviewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 8,
+    padding: 9,
+    marginBottom: 10,
+  },
+  colorPreviewBox: {
+    width: 24,
+    height: 24,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: COLORS.text,
+    marginRight: 10,
+  },
+  colorPreviewText: {
+    fontSize: 13,
+    fontWeight: 'bold',
+    color: COLORS.text,
+  },
+  mapPickerBox: {
+    height: 220,
+    borderRadius: 10,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginBottom: 12,
+  },
+  mapPicker: {
+    flex: 1,
   },
   input: {
     borderWidth: 1,

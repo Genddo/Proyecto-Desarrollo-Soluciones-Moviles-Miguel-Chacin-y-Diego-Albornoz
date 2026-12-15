@@ -75,7 +75,46 @@ export default function LeafletMapView({
     }).addTo(map);
 
     const markersById = {};
+    const animationsById = {};
     let hasFittedInitialBounds = false;
+
+    function animateMarkerTo(id, marker, targetLat, targetLng, durationMs = 1500) {
+      if (animationsById[id]) {
+        cancelAnimationFrame(animationsById[id]);
+      }
+
+      const startLatLng = marker.getLatLng();
+      const startLat = startLatLng.lat;
+      const startLng = startLatLng.lng;
+
+      if (
+        Math.abs(targetLat - startLat) < 0.000001 &&
+        Math.abs(targetLng - startLng) < 0.000001
+      ) {
+        marker.setLatLng([targetLat, targetLng]);
+        return;
+      }
+
+      const startTime = performance.now();
+
+      function step(now) {
+        const elapsed = now - startTime;
+        const progress = Math.min(1, elapsed / durationMs);
+        const eased = 1 - Math.pow(1 - progress, 2);
+
+        const nextLat = startLat + (targetLat - startLat) * eased;
+        const nextLng = startLng + (targetLng - startLng) * eased;
+        marker.setLatLng([nextLat, nextLng]);
+
+        if (progress < 1) {
+          animationsById[id] = requestAnimationFrame(step);
+        } else {
+          delete animationsById[id];
+        }
+      }
+
+      animationsById[id] = requestAnimationFrame(step);
+    }
 
     window.updateMarkers = function(points) {
       if (!Array.isArray(points)) return;
@@ -93,8 +132,7 @@ export default function LeafletMapView({
           : '<b>' + pt.title + '</b>';
 
         if (markersById[pt.id]) {
-          // Solo mueve suavemente el marcador existente sin tocar zoom ni vista
-          markersById[pt.id].setLatLng([pt.latitude, pt.longitude]);
+          animateMarkerTo(pt.id, markersById[pt.id], pt.latitude, pt.longitude, 1500);
           if (markersById[pt.id].getPopup()) {
             markersById[pt.id].setPopupContent(popupText);
           }
@@ -122,6 +160,10 @@ export default function LeafletMapView({
       // Elimina marcadores que ya no estén activos
       Object.keys(markersById).forEach((id) => {
         if (!activeIds.has(id)) {
+          if (animationsById[id]) {
+            cancelAnimationFrame(animationsById[id]);
+            delete animationsById[id];
+          }
           map.removeLayer(markersById[id]);
           delete markersById[id];
         }

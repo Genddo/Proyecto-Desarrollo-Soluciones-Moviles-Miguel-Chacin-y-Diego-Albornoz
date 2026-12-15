@@ -1,5 +1,15 @@
 const passengerTripService = require('../services/passengerTrip.service');
 
+exports.getActiveLink = async (req, res) => {
+  try {
+    const idUsuario = req.query.id_usuario ?? req.params.idUsuario;
+    const activeLink = await passengerTripService.getActiveLink(idUsuario);
+    res.status(200).json({ success: true, data: activeLink });
+  } catch (error) {
+    res.status(400).json({ success: false, error: error.message });
+  }
+};
+
 exports.linkToVehicle = async (req, res) => {
   try {
     const { codigo_vehiculo, id_usuario, metodo_vinculacion } = req.body;
@@ -12,6 +22,20 @@ exports.linkToVehicle = async (req, res) => {
       success: true,
       message: 'Vinculación exitosa con el vehículo',
       data: link,
+    });
+  } catch (error) {
+    res.status(400).json({ success: false, error: error.message });
+  }
+};
+
+exports.unlinkFromTrip = async (req, res) => {
+  try {
+    const { idVinculacion } = req.params;
+    const result = await passengerTripService.unlinkFromTrip(idVinculacion);
+    res.status(200).json({
+      success: true,
+      message: 'Vinculación finalizada con éxito',
+      data: result,
     });
   } catch (error) {
     res.status(400).json({ success: false, error: error.message });

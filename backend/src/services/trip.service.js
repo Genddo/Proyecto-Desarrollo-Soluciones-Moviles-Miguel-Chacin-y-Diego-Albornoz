@@ -1,10 +1,11 @@
-
 const {
   Trip,
   TripLocation,
   Vehicle,
   StopRequest,
   TripLink,
+  RouteStop,
+  Stop,
 } = require('../models');
 
 class TripService {
@@ -47,6 +48,33 @@ class TripService {
       throw new Error(
         'El vehículo está fuera de servicio y no puede iniciar nuevos viajes.'
       );
+    }
+
+    // Si aún no tiene coordenadas iniciales, parte en el primer paradero del recorrido.
+    if (
+      !Number.isFinite(Number(trip.ultima_latitud)) ||
+      !Number.isFinite(Number(trip.ultima_longitud))
+    ) {
+      const firstRouteStop = await RouteStop.findOne({
+        where: { id_recorrido: trip.id_recorrido },
+        include: [
+          {
+            model: Stop,
+            as: 'paradero',
+            attributes: ['latitud', 'longitud'],
+          },
+        ],
+        order: [['orden', 'ASC']],
+      });
+
+      const stopLat = Number(firstRouteStop?.paradero?.latitud);
+      const stopLng = Number(firstRouteStop?.paradero?.longitud);
+
+      if (Number.isFinite(stopLat) && Number.isFinite(stopLng)) {
+        trip.ultima_latitud = stopLat;
+        trip.ultima_longitud = stopLng;
+        trip.fecha_ultima_ubicacion = new Date().toISOString();
+      }
     }
 
     // Registra el inicio real del viaje.

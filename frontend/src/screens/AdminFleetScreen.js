@@ -1,4 +1,3 @@
-
 import React, { useEffect, useState } from 'react';
 
 import {
@@ -38,7 +37,6 @@ const VEHICLE_STATES = [
   'operativo_con_observaciones',
   'mantenimiento',
   'fuera_de_servicio',
-  'fuera_servicio',
 ];
 
 const DRIVER_STATES = ['activo', 'inactivo'];
@@ -132,7 +130,10 @@ export default function AdminFleetScreen() {
       identificador: vehicle.identificador ?? '',
       patente: vehicle.patente ?? '',
       capacidad: String(vehicle.capacidad ?? ''),
-      estado_operativo: vehicle.estado_operativo ?? 'operativo',
+      estado_operativo:
+        vehicle.estado_operativo === 'fuera_servicio'
+          ? 'fuera_de_servicio'
+          : vehicle.estado_operativo ?? 'operativo',
     });
     setModalVisible(true);
   };

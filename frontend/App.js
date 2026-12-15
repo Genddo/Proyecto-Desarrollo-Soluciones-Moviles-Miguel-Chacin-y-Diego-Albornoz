@@ -1,4 +1,3 @@
-
 import React, {
   useCallback,
   useEffect,
@@ -60,7 +59,7 @@ const SHEET_PANEL_HEIGHT = Math.min(SCREEN_HEIGHT * 0.72, 560);
 
 // Pantalla principal con mapa y menú inferior
 function HomeScreen({ navigation }) {
-  const { activeColors } = usePreferences();
+  const { activeColors, t } = usePreferences();
 
   const styles = useMemo(
     () => createHomeStyles(activeColors),
@@ -211,7 +210,7 @@ function HomeScreen({ navigation }) {
     }
   };
 
-  // Recupera la sesión y actualiza periódicamente los vehículos
+  // Recupera la sesión y actualiza periódicamente los vehículos cada 2 segundos
   useFocusEffect(
     useCallback(() => {
       const loadSession = async () => {
@@ -233,7 +232,7 @@ function HomeScreen({ navigation }) {
 
       const interval = setInterval(() => {
         fetchVehicles(selectedLineFilter);
-      }, 8000);
+      }, 2000);
 
       return () => clearInterval(interval);
     }, [selectedLineFilter])
@@ -294,7 +293,7 @@ function HomeScreen({ navigation }) {
         nombre:
           item.nombre ??
           item.nombre_paradero ??
-          'Paradero',
+          t('stops').slice(0, -1),
         latitud,
         longitud,
         hasCoords:
@@ -302,7 +301,7 @@ function HomeScreen({ navigation }) {
           Number.isFinite(longitud),
       };
     });
-  }, [stops]);
+  }, [stops, t]);
 
   // Construye los marcadores visibles en el mapa
   const homeMapMarkers = useMemo(() => {
@@ -314,7 +313,7 @@ function HomeScreen({ navigation }) {
           latitude: stop.latitud,
           longitude: stop.longitud,
           title: `${stop.codigo} ${stop.nombre}`,
-          description: 'Paradero VoyBus',
+          description: t('voybusStop'),
           color: activeColors.primary,
         }));
     }
@@ -335,6 +334,7 @@ function HomeScreen({ navigation }) {
     normalizedStops,
     normalizedVehicles,
     activeColors.primary,
+    t,
   ]);
 
   if (checkingSession) {
@@ -346,7 +346,7 @@ function HomeScreen({ navigation }) {
         />
 
         <Text style={styles.loadingText}>
-          Cargando VoyBus...
+          {t('loadingVoyBus')}
         </Text>
       </View>
     );
@@ -369,20 +369,20 @@ function HomeScreen({ navigation }) {
 
   const modeTitleMap = {
     home: isGuest
-      ? 'Modo invitado'
-      : `Hola, ${user.nombre}`,
-    stops: 'Paraderos',
-    lines: 'Líneas y recorridos',
-    vehicles: 'Vehículos en circulación',
+      ? t('guestMode')
+      : t('helloUser', { name: user.nombre }),
+    stops: t('stops'),
+    lines: t('linesAndRoutes'),
+    vehicles: t('vehiclesInCirculation'),
   };
 
   const modeSubtitleMap = {
     home: isGuest
-      ? 'Mapa continuo · Consulta pública'
-      : `Rol: ${rol} · ${normalizedVehicles.length} buses activos`,
-    stops: `${normalizedStops.length} paraderos disponibles en la red`,
-    lines: `${lines.length} líneas disponibles en VoyBus`,
-    vehicles: `${normalizedVehicles.length} vehículos con viaje activo`,
+      ? t('guestSubtitle')
+      : t('roleSubtitle', { role: rol, count: normalizedVehicles.length }),
+    stops: t('stopsCountSubtitle', { count: normalizedStops.length }),
+    lines: t('linesCountSubtitle', { count: lines.length }),
+    vehicles: t('vehiclesCountSubtitle', { count: normalizedVehicles.length }),
   };
 
   return (
@@ -423,7 +423,7 @@ function HomeScreen({ navigation }) {
             onPress={() => navigation.navigate('Vehicles')}
           >
             <Text style={styles.selectedActionText}>
-              Detalle
+              {t('detail')}
             </Text>
           </TouchableOpacity>
         </View>
@@ -452,7 +452,7 @@ function HomeScreen({ navigation }) {
                 }}
               >
                 <Text style={styles.backChipText}>
-                  ← Menú
+                  {t('backMenu')}
                 </Text>
               </TouchableOpacity>
             )}
@@ -478,7 +478,7 @@ function HomeScreen({ navigation }) {
               onPress={handleToggleCollapse}
             >
               <Text style={styles.expandChipText}>
-                {expanded ? 'Bajar mapa' : 'Abrir'}
+                {expanded ? t('lowerMap') : t('open')}
               </Text>
             </TouchableOpacity>
           </View>
@@ -498,7 +498,7 @@ function HomeScreen({ navigation }) {
                 onPress={() => openMode('lines')}
               >
                 <Text style={styles.buttonText}>
-                  Líneas y recorridos
+                  {t('linesAndRoutes')}
                 </Text>
               </TouchableOpacity>
 
@@ -507,7 +507,7 @@ function HomeScreen({ navigation }) {
                 onPress={() => openMode('stops')}
               >
                 <Text style={styles.buttonText}>
-                  Paraderos
+                  {t('stops')}
                 </Text>
               </TouchableOpacity>
 
@@ -516,7 +516,7 @@ function HomeScreen({ navigation }) {
                 onPress={() => openMode('vehicles')}
               >
                 <Text style={styles.buttonText}>
-                  Vehículos en circulación
+                  {t('vehiclesInCirculation')}
                 </Text>
               </TouchableOpacity>
 
@@ -526,7 +526,7 @@ function HomeScreen({ navigation }) {
                   onPress={() => navigation.navigate('Passenger')}
                 >
                   <Text style={styles.buttonText}>
-                    Módulo Pasajero
+                    {t('passengerModule')}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -537,7 +537,7 @@ function HomeScreen({ navigation }) {
                   onPress={() => navigation.navigate('Driver')}
                 >
                   <Text style={styles.buttonText}>
-                    Módulo Conductor
+                    {t('driverModule')}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -549,7 +549,7 @@ function HomeScreen({ navigation }) {
                   onPress={() => navigation.navigate('AdminNetwork')}
                 >
                   <Text style={styles.buttonText}>
-                    Administración de la red
+                    {t('adminNetworkTitle')}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -561,7 +561,7 @@ function HomeScreen({ navigation }) {
                   onPress={() => navigation.navigate('AdminFleet')}
                 >
                   <Text style={styles.buttonText}>
-                    Administración de flota
+                    {t('adminFleetTitle')}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -573,7 +573,7 @@ function HomeScreen({ navigation }) {
                   onPress={() => navigation.navigate('AdminShifts')}
                 >
                   <Text style={styles.buttonText}>
-                    Administración de turnos
+                    {t('adminShiftsTitle')}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -585,7 +585,7 @@ function HomeScreen({ navigation }) {
                   onPress={() => navigation.navigate('AdminMonitoring')}
                 >
                   <Text style={styles.buttonText}>
-                    Monitoreo de la operación
+                    {t('adminMonitoringTitle')}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -596,7 +596,7 @@ function HomeScreen({ navigation }) {
                   onPress={() => navigation.navigate('Profile')}
                 >
                   <Text style={styles.buttonText}>
-                    Mi Perfil / Ajustes
+                    {t('myProfileSettings')}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -608,7 +608,7 @@ function HomeScreen({ navigation }) {
                     onPress={() => navigation.navigate('Login')}
                   >
                     <Text style={styles.loginButtonText}>
-                      Iniciar sesión
+                      {t('signIn')}
                     </Text>
                   </TouchableOpacity>
 
@@ -617,7 +617,7 @@ function HomeScreen({ navigation }) {
                     onPress={() => navigation.navigate('Register')}
                   >
                     <Text style={styles.registerButtonText}>
-                      Crear cuenta
+                      {t('createAccount')}
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -633,7 +633,7 @@ function HomeScreen({ navigation }) {
                   style={styles.searchInput}
                   value={stopsSearch}
                   onChangeText={setStopsSearch}
-                  placeholder="Buscar paradero por código o nombre"
+                  placeholder={t('searchStopPlaceholder')}
                   placeholderTextColor="#6B7280"
                   returnKeyType="search"
                   onSubmitEditing={() => fetchStops(stopsSearch)}
@@ -644,7 +644,7 @@ function HomeScreen({ navigation }) {
                   onPress={() => fetchStops(stopsSearch)}
                 >
                   <Text style={styles.searchBtnText}>
-                    Buscar
+                    {t('search')}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -658,7 +658,7 @@ function HomeScreen({ navigation }) {
                   }}
                 >
                   <Text style={styles.clearLinkText}>
-                    Limpiar búsqueda
+                    {t('clearSearch')}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -671,7 +671,7 @@ function HomeScreen({ navigation }) {
                 />
               ) : normalizedStops.length === 0 ? (
                 <Text style={styles.emptyNotice}>
-                  No se encontraron paraderos.
+                  {t('noStopsFound')}
                 </Text>
               ) : (
                 normalizedStops.map((stop) => (
@@ -681,7 +681,7 @@ function HomeScreen({ navigation }) {
                   >
                     <View style={styles.stopBadge}>
                       <Text style={styles.stopBadgeText}>
-                        P
+                        {t('stopBadge')}
                       </Text>
                     </View>
 
@@ -705,7 +705,7 @@ function HomeScreen({ navigation }) {
                         }
                       >
                         <Text style={styles.smallActionText}>
-                          Ver detalle
+                          {t('viewDetail')}
                         </Text>
                       </TouchableOpacity>
                     </View>
@@ -723,7 +723,7 @@ function HomeScreen({ navigation }) {
                   style={styles.searchInput}
                   value={linesSearch}
                   onChangeText={setLinesSearch}
-                  placeholder="Buscar línea por código o nombre"
+                  placeholder={t('searchLinePlaceholder')}
                   placeholderTextColor="#6B7280"
                   returnKeyType="search"
                   onSubmitEditing={() => fetchLines(linesSearch)}
@@ -734,7 +734,7 @@ function HomeScreen({ navigation }) {
                   onPress={() => fetchLines(linesSearch)}
                 >
                   <Text style={styles.searchBtnText}>
-                    Buscar
+                    {t('search')}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -748,7 +748,7 @@ function HomeScreen({ navigation }) {
                   }}
                 >
                   <Text style={styles.clearLinkText}>
-                    Limpiar búsqueda
+                    {t('clearSearch')}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -761,7 +761,7 @@ function HomeScreen({ navigation }) {
                 />
               ) : lines.length === 0 ? (
                 <Text style={styles.emptyNotice}>
-                  No se encontraron líneas.
+                  {t('noLinesFound')}
                 </Text>
               ) : (
                 lines.map((line) => {
@@ -769,7 +769,7 @@ function HomeScreen({ navigation }) {
                     line.codigo ?? line.codigo_linea ?? '';
 
                   const nombre =
-                    line.nombre ?? line.nombre_linea ?? 'Línea';
+                    line.nombre ?? line.nombre_linea ?? t('lineDefault');
 
                   const estado = line.estado ?? 'activo';
                   const recorridos = line.recorridos ?? [];
@@ -799,7 +799,7 @@ function HomeScreen({ navigation }) {
                         </Text>
 
                         <Text style={styles.itemMeta}>
-                          Recorridos: {recorridos.length}
+                          {t('routesCount', { count: recorridos.length })}
                         </Text>
 
                         <TouchableOpacity
@@ -813,7 +813,7 @@ function HomeScreen({ navigation }) {
                           }
                         >
                           <Text style={styles.smallActionText}>
-                            Ver recorridos
+                            {t('viewRoutes')}
                           </Text>
                         </TouchableOpacity>
                       </View>
@@ -844,7 +844,7 @@ function HomeScreen({ navigation }) {
                   }}
                 >
                   <Text style={styles.filterPillText}>
-                    Todas
+                    {t('allFilter')}
                   </Text>
                 </TouchableOpacity>
 
@@ -870,7 +870,7 @@ function HomeScreen({ navigation }) {
 
               {normalizedVehicles.length === 0 ? (
                 <Text style={styles.emptyNotice}>
-                  No hay vehículos activos para este filtro.
+                  {t('noActiveVehiclesFilter')}
                 </Text>
               ) : (
                 normalizedVehicles.map((bus) => (
@@ -891,18 +891,20 @@ function HomeScreen({ navigation }) {
                       </Text>
 
                       <Text style={styles.itemMeta}>
-                        Línea: {bus.lineCode} {bus.lineName}
+                        {t('lineLabel', {
+                          line: `${bus.lineCode} ${bus.lineName}`.trim(),
+                        })}
                       </Text>
 
                       {bus.direction ? (
                         <Text style={styles.itemMeta}>
-                          Sentido: {bus.direction}
+                          {t('directionLabel', { direction: bus.direction })}
                         </Text>
                       ) : null}
 
                       {bus.patente ? (
                         <Text style={styles.itemMeta}>
-                          Patente: {bus.patente}
+                          {t('plateLabel', { plate: bus.patente })}
                         </Text>
                       ) : null}
                     </View>
@@ -915,7 +917,7 @@ function HomeScreen({ navigation }) {
                 onPress={() => navigation.navigate('Vehicles')}
               >
                 <Text style={styles.buttonText}>
-                  Abrir vista completa de vehículos
+                  {t('openFullVehiclesView')}
                 </Text>
               </TouchableOpacity>
             </>
@@ -926,9 +928,89 @@ function HomeScreen({ navigation }) {
   );
 }
 
+// Botón de notificaciones en la cabecera con indicador ● cuando hay no leídas
+function HeaderNotificationsButton({ navigation, styles, activeColors, t }) {
+  const [hasUnread, setHasUnread] = useState(false);
+
+  const checkUnread = useCallback(async () => {
+    try {
+      const storedUser = await AsyncStorage.getItem('voybus_user');
+      const storedLink = await AsyncStorage.getItem('voybus_active_link_id');
+      const parsedUser = storedUser ? JSON.parse(storedUser) : null;
+
+      const userId = parsedUser?.id_usuario || parsedUser?.id || null;
+      const userRole = String(parsedUser?.rol || 'invitado').toLowerCase();
+
+      let response;
+      if (userRole === 'admin') {
+        response = await api.get('/notifications/admin');
+      } else if (userRole === 'conductor') {
+        response = await api.get('/notifications/driver', {
+          params: { id_conductor: userId },
+        });
+      } else {
+        const params = {};
+        if (userId) params.id_usuario = userId;
+        if (storedLink) params.id_vinculacion = Number(storedLink);
+        response = await api.get('/notifications/passenger', { params });
+      }
+
+      const list = response.data?.data;
+      const unreadExists =
+        Array.isArray(list) && list.some((item) => !item?.leida);
+      setHasUnread(Boolean(unreadExists));
+    } catch (_e) {
+      // Mantiene el último estado conocido si hay error de red
+    }
+  }, []);
+
+  useEffect(() => {
+    checkUnread();
+    const interval = setInterval(checkUnread, 5000);
+    return () => clearInterval(interval);
+  }, [checkUnread]);
+
+  useEffect(() => {
+    const unsubscribe = navigation?.addListener?.('focus', checkUnread);
+    return unsubscribe;
+  }, [navigation, checkUnread]);
+
+  return (
+    <TouchableOpacity
+      style={[
+        styles.headerNotifBtn,
+        {
+          backgroundColor: activeColors.surface,
+          borderColor: activeColors.text,
+        },
+      ]}
+      onPress={() => navigation.navigate('Notifications')}
+    >
+      {hasUnread && (
+        <Text
+          style={[
+            styles.headerNotifDot,
+            { color: '#D90429' },
+          ]}
+        >
+          ●
+        </Text>
+      )}
+      <Text
+        style={[
+          styles.headerNotifText,
+          { color: activeColors.text },
+        ]}
+      >
+        {t('notifications')}
+      </Text>
+    </TouchableOpacity>
+  );
+}
+
 // Navegación de todas las pantallas de VoyBus
 function AppNavigator() {
-  const { activeColors } = usePreferences();
+  const { activeColors, t } = usePreferences();
 
   const loadingStyles = useMemo(
     () => createLoadingStyles(activeColors),
@@ -966,7 +1048,7 @@ function AppNavigator() {
         />
 
         <Text style={loadingStyles.loadingText}>
-          Iniciando VoyBus...
+          {t('startingVoyBus')}
         </Text>
       </View>
     );
@@ -989,40 +1071,27 @@ function AppNavigator() {
         <Stack.Screen
           name="Login"
           component={LoginScreen}
-          options={{ title: 'Acceso a VoyBus' }}
+          options={{ title: t('loginTitle') }}
         />
 
         <Stack.Screen
           name="Register"
           component={RegisterScreen}
-          options={{ title: 'Crear cuenta' }}
+          options={{ title: t('registerTitle') }}
         />
 
         <Stack.Screen
           name="Home"
           component={HomeScreen}
           options={({ navigation }) => ({
-            title: 'VoyBus Inicio',
+            title: t('homeTitle'),
             headerRight: () => (
-              <TouchableOpacity
-                style={[
-                  loadingStyles.headerNotifBtn,
-                  {
-                    backgroundColor: activeColors.surface,
-                    borderColor: activeColors.text,
-                  },
-                ]}
-                onPress={() => navigation.navigate('Notifications')}
-              >
-                <Text
-                  style={[
-                    loadingStyles.headerNotifText,
-                    { color: activeColors.text },
-                  ]}
-                >
-                  Notificaciones
-                </Text>
-              </TouchableOpacity>
+              <HeaderNotificationsButton
+                navigation={navigation}
+                styles={loadingStyles}
+                activeColors={activeColors}
+                t={t}
+              />
             ),
           })}
         />
@@ -1030,89 +1099,89 @@ function AppNavigator() {
         <Stack.Screen
           name="Lines"
           component={LinesScreen}
-          options={{ title: 'Líneas y recorridos' }}
+          options={{ title: t('linesScreenTitle') }}
         />
 
         <Stack.Screen
           name="LineDetail"
           component={LineDetailScreen}
-          options={{ title: 'Detalle de línea' }}
+          options={{ title: t('lineDetailTitle') }}
         />
 
         <Stack.Screen
           name="Stops"
           component={StopsScreen}
-          options={{ title: 'Paraderos' }}
+          options={{ title: t('stopsScreenTitle') }}
         />
 
         <Stack.Screen
           name="StopDetail"
           component={StopDetailScreen}
-          options={{ title: 'Detalle de paradero' }}
+          options={{ title: t('stopDetailTitle') }}
         />
 
         <Stack.Screen
           name="Vehicles"
           component={VehiclesMapScreen}
-          options={{ title: 'Vehículos en circulación' }}
+          options={{ title: t('vehiclesScreenTitle') }}
         />
 
         <Stack.Screen
           name="Passenger"
           component={PassengerScreen}
-          options={{ title: 'Panel Pasajero' }}
+          options={{ title: t('passengerPanelTitle') }}
         />
 
         <Stack.Screen
           name="Notifications"
           component={NotificationsScreen}
-          options={{ title: 'Notificaciones' }}
+          options={{ title: t('notifications') }}
         />
 
         <Stack.Screen
           name="Driver"
           component={DriverScreen}
-          options={{ title: 'Panel Conductor' }}
+          options={{ title: t('driverPanelTitle') }}
         />
 
         {/* ADM-01: Administración de la red */}
         <Stack.Screen
           name="AdminNetwork"
           component={AdminNetworkScreen}
-          options={{ title: 'Administración de la red' }}
+          options={{ title: t('adminNetworkTitle') }}
         />
 
         {/* ADM-02: Administración de flota */}
         <Stack.Screen
           name="AdminFleet"
           component={AdminFleetScreen}
-          options={{ title: 'Administración de flota' }}
+          options={{ title: t('adminFleetTitle') }}
         />
 
         {/* ADM-03: Administración de turnos */}
         <Stack.Screen
           name="AdminShifts"
           component={AdminShiftsScreen}
-          options={{ title: 'Administración de turnos' }}
+          options={{ title: t('adminShiftsTitle') }}
         />
 
         {/* ADM-04: Monitoreo de la operación */}
         <Stack.Screen
           name="AdminMonitoring"
           component={AdminMonitoringScreen}
-          options={{ title: 'Monitoreo de la operación' }}
+          options={{ title: t('adminMonitoringTitle') }}
         />
 
         <Stack.Screen
           name="Profile"
           component={ProfileScreen}
-          options={{ title: 'Perfil de Usuario' }}
+          options={{ title: t('profileScreenTitle') }}
         />
 
         <Stack.Screen
           name="History"
           component={HistoryScreen}
-          options={{ title: 'Historial personal' }}
+          options={{ title: t('historyScreenTitle') }}
         />
       </Stack.Navigator>
     </NavigationContainer>
@@ -1142,10 +1211,19 @@ const createLoadingStyles = (palette) =>
       color: palette.text,
     },
     headerNotifBtn: {
+      position: 'relative',
       paddingHorizontal: 10,
       paddingVertical: 5,
       borderRadius: 8,
       borderWidth: 1,
+    },
+    headerNotifDot: {
+      position: 'absolute',
+      top: -6,
+      left: -4,
+      fontSize: 13,
+      lineHeight: 14,
+      fontWeight: 'bold',
     },
     headerNotifText: {
       fontSize: 12,

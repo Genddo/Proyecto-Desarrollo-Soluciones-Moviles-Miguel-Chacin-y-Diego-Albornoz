@@ -29,10 +29,10 @@ export default function VehiclesMapScreen() {
   useEffect(() => {
     loadVehicles();
 
-    // Actualiza automáticamente los vehículos cada 5 segundos.
+    // Actualiza automáticamente los vehículos cada 2 segundos.
     const interval = setInterval(() => {
       loadVehicles(false);
-    }, 5000);
+    }, 2000);
 
     return () => clearInterval(interval);
   }, [selectedLine]);

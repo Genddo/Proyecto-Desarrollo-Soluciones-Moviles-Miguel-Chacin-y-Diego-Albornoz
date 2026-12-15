@@ -16,7 +16,6 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 
-import { COLORS } from '../theme/colors';
 import { usePreferences } from '../context/PreferencesContext';
 import api from '../services/api';
 
@@ -26,9 +25,9 @@ const AVATAR_PRESETS = [
   'https://api.dicebear.com/9.x/avataaars/png?seed=VoyBus3',
 ];
 
-function getPasswordStrength(password, palette) {
+function getPasswordStrength(password, palette, t) {
   if (!password) {
-    return { label: 'Sin evaluar', color: palette.border, width: '0%' };
+    return { label: t('strengthNone'), color: palette.border, width: '0%' };
   }
   let points = 0;
   if (password.length >= 8) points += 1;
@@ -37,16 +36,16 @@ function getPasswordStrength(password, palette) {
   if (/[^A-Za-z0-9]/.test(password)) points += 1;
 
   if (points <= 1) {
-    return { label: 'Débil', color: '#DC2626', width: '33%' };
+    return { label: t('strengthWeak'), color: '#DC2626', width: '33%' };
   }
   if (points <= 3) {
-    return { label: 'Media', color: '#D97706', width: '66%' };
+    return { label: t('strengthMedium'), color: '#D97706', width: '66%' };
   }
-  return { label: 'Fuerte', color: '#16A34A', width: '100%' };
+  return { label: t('strengthStrong'), color: '#16A34A', width: '100%' };
 }
 
 export default function ProfileScreen({ navigation }) {
-  const { preferences, updatePreferences, activeColors } = usePreferences();
+  const { preferences, updatePreferences, t, activeColors } = usePreferences();
   const styles = useMemo(() => createStyles(activeColors), [activeColors]);
 
   const [userInfo, setUserInfo] = useState(null);
@@ -122,7 +121,12 @@ export default function ProfileScreen({ navigation }) {
   const loadFavorites = useCallback(async () => {
     try {
       setLoadingFavorites(true);
-      const res = await api.get('/favorites');
+      let res;
+      try {
+        res = await api.get('/red/favorites');
+      } catch (e) {
+        res = await api.get('/favorites');
+      }
       const list = Array.isArray(res.data?.data) ? res.data.data : [];
       setFavorites(list);
     } catch (err) {
@@ -149,8 +153,8 @@ export default function ProfileScreen({ navigation }) {
   }, [nombre, alias, fotoUrl, nuevoCorreo, initialSnapshot]);
 
   const strength = useMemo(
-    () => getPasswordStrength(newPassword, activeColors),
-    [newPassword, activeColors]
+    () => getPasswordStrength(newPassword, activeColors, t),
+    [newPassword, activeColors, t]
   );
 
   const handleSaveProfile = useCallback(async () => {
@@ -158,15 +162,12 @@ export default function ProfileScreen({ navigation }) {
     const aliasLimpio = alias.trim();
 
     if (!nombreLimpio) {
-      Alert.alert('Nombre requerido', 'El nombre visible no puede quedar vacío.');
+      Alert.alert(t('nameRequiredTitle'), t('nameRequiredMsg'));
       return false;
     }
 
     if (aliasLimpio && !/^[A-Za-z0-9]{1,15}$/.test(aliasLimpio)) {
-      Alert.alert(
-        'Alias inválido',
-        'El alias debe tener hasta 15 caracteres alfanuméricos, sin espacios ni símbolos.'
-      );
+      Alert.alert(t('invalidAliasTitle'), t('invalidAliasMsg'));
       return false;
     }
 
@@ -192,30 +193,33 @@ export default function ProfileScreen({ navigation }) {
 
       if (data.requiresEmailVerification) {
         Alert.alert(
-          'Verifica tu nuevo correo',
-          `${res.data?.message || 'Ingresa el código de verificación.'}${
-            data.verificationCode ? `\n\nCódigo de prueba: ${data.verificationCode}` : ''
+          t('verifyNewEmailTitle'),
+          `${res.data?.message || t('verificationCodePrompt')}${
+            data.verificationCode ? `\n\n${t('testCodeMsg', { code: data.verificationCode })}` : ''
           }`
         );
       } else {
-        Alert.alert('Perfil guardado', res.data?.message || 'Perfil actualizado correctamente.');
+        Alert.alert(
+          t('profileSavedTitle'),
+          res.data?.message || t('profileSavedMsg')
+        );
       }
 
       return true;
     } catch (error) {
       Alert.alert(
-        'No se pudo guardar',
-        error.response?.data?.message || 'Revisa los datos ingresados e intenta de nuevo.'
+        t('couldNotSaveTitle'),
+        error.response?.data?.message || t('couldNotSaveMsg')
       );
       return false;
     } finally {
       setSavingProfile(false);
     }
-  }, [nombre, alias, fotoUrl, nuevoCorreo, userInfo, applyUserState]);
+  }, [nombre, alias, fotoUrl, nuevoCorreo, userInfo, applyUserState, t]);
 
   const handleVerifyEmail = async () => {
     if (!codigoCorreo.trim()) {
-      Alert.alert('Código requerido', 'Ingresa el código de 6 dígitos enviado al nuevo correo.');
+      Alert.alert(t('codeRequiredTitle'), t('codeRequiredMsg'));
       return;
     }
 
@@ -230,11 +234,14 @@ export default function ProfileScreen({ navigation }) {
         applyUserState(updatedUser);
       }
       setCodigoCorreo('');
-      Alert.alert('Correo actualizado', res.data?.message || 'Correo verificado y actualizado.');
+      Alert.alert(
+        t('emailUpdatedTitle'),
+        res.data?.message || t('emailUpdatedMsg')
+      );
     } catch (error) {
       Alert.alert(
-        'Error de verificación',
-        error.response?.data?.message || 'El código no es válido.'
+        t('verifyErrorTitle'),
+        error.response?.data?.message || t('verifyErrorMsg')
       );
     } finally {
       setSavingProfile(false);
@@ -243,12 +250,18 @@ export default function ProfileScreen({ navigation }) {
 
   const handleRemoveFavorite = async (idParadero) => {
     try {
-      await api.delete(`/favorites/${idParadero}`);
+      try {
+        await api.delete(`/red/favorites/${idParadero}`);
+      } catch (e) {
+        await api.delete(`/favorites/${idParadero}`);
+      }
       setFavorites((prev) =>
-        prev.filter((item) => item.id_paradero !== idParadero)
+        prev.filter(
+          (item) => (item.id_paradero ?? item.paradero?.id_paradero) !== idParadero
+        )
       );
     } catch (error) {
-      Alert.alert('Error', 'No se pudo quitar el paradero favorito.');
+      Alert.alert(t('removeFavErrorTitle'), t('removeFavErrorMsg'));
     }
   };
 
@@ -261,15 +274,15 @@ export default function ProfileScreen({ navigation }) {
       e.preventDefault();
 
       Alert.alert(
-        'Cambios pendientes',
-        'Tienes cambios sin guardar en tu perfil. ¿Qué deseas hacer?',
+        t('pendingChangesTitle'),
+        t('pendingChangesMsg'),
         [
           {
-            text: 'Cancelar',
+            text: t('cancel'),
             style: 'cancel',
           },
           {
-            text: 'Descartar',
+            text: t('discard'),
             style: 'destructive',
             onPress: () => {
               applyUserState(userInfo);
@@ -277,7 +290,7 @@ export default function ProfileScreen({ navigation }) {
             },
           },
           {
-            text: 'Guardar',
+            text: t('save'),
             onPress: async () => {
               const ok = await handleSaveProfile();
               if (ok) {
@@ -290,30 +303,24 @@ export default function ProfileScreen({ navigation }) {
     });
 
     return unsubscribe;
-  }, [navigation, hasDirtyChanges, userInfo, applyUserState, handleSaveProfile]);
+  }, [navigation, hasDirtyChanges, userInfo, applyUserState, handleSaveProfile, t]);
 
   const handleChangePassword = async () => {
     setStatusMessage('');
     setErrorMessage('');
 
     if (!currentPassword || !newPassword || !confirmPassword) {
-      setErrorMessage(
-        'Completa la contraseña actual, la nueva contraseña y su confirmación.'
-      );
+      setErrorMessage(t('completeAllPasswordFields'));
       return;
     }
 
     if (currentPassword === newPassword) {
-      setErrorMessage(
-        'La nueva contraseña debe ser distinta a la contraseña actual.'
-      );
+      setErrorMessage(t('passwordMustDiffer'));
       return;
     }
 
     if (newPassword !== confirmPassword) {
-      setErrorMessage(
-        'La confirmación de la nueva contraseña no coincide.'
-      );
+      setErrorMessage(t('passwordMismatch'));
       return;
     }
 
@@ -325,16 +332,15 @@ export default function ProfileScreen({ navigation }) {
         confirmPassword,
       });
 
-      const msg = res.data?.message || 'Tu contraseña fue actualizada';
+      const msg = res.data?.message || t('passwordUpdatedDefault');
       setStatusMessage(msg);
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      Alert.alert('Contraseña actualizada', msg);
+      Alert.alert(t('passwordUpdatedTitle'), msg);
     } catch (error) {
       const msg =
-        error.response?.data?.message ||
-        'No se pudo actualizar la contraseña. Verifica e intenta nuevamente.';
+        error.response?.data?.message || t('passwordUpdateErrorDefault');
       setErrorMessage(msg);
     } finally {
       setSavingPassword(false);
@@ -343,15 +349,15 @@ export default function ProfileScreen({ navigation }) {
 
   const handleLogout = () => {
     Alert.alert(
-      'Cerrar sesión',
-      '¿Estás seguro de que deseas salir de tu cuenta?',
+      t('logoutConfirmTitle'),
+      t('logoutConfirmMsg'),
       [
         {
-          text: 'Cancelar',
+          text: t('cancel'),
           style: 'cancel',
         },
         {
-          text: 'Sí, salir',
+          text: t('yesLogout'),
           style: 'destructive',
 
           onPress: async () => {
@@ -391,10 +397,10 @@ export default function ProfileScreen({ navigation }) {
       contentContainerStyle={styles.container}
       keyboardShouldPersistTaps="handled"
     >
-      <Text style={styles.title}>Mi Perfil / Configuración</Text>
+      <Text style={styles.title}>{t('myProfileConfig')}</Text>
 
       <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Configurar perfil</Text>
+        <Text style={styles.sectionTitle}>{t('configureProfile')}</Text>
 
         <View style={styles.previewRow}>
           {fotoUrl.trim() ? (
@@ -411,40 +417,38 @@ export default function ProfileScreen({ navigation }) {
           )}
           <View style={styles.previewInfo}>
             <Text style={styles.label}>
-              {nombre || 'Pasajero VoyBus'}
+              {nombre || t('passengerDefault')}
             </Text>
             {alias ? (
               <Text style={styles.subLabel}>@{alias}</Text>
             ) : null}
             <Text style={styles.subLabel}>
-              Correo actual: {userInfo?.correo || ''}
+              {t('currentEmail', { email: userInfo?.correo || '' })}
             </Text>
           </View>
         </View>
 
-        <Text style={styles.fieldLabel}>Nombre visible</Text>
+        <Text style={styles.fieldLabel}>{t('visibleName')}</Text>
         <TextInput
           style={styles.input}
           value={nombre}
           onChangeText={setNombre}
-          placeholder="Tu nombre visible"
+          placeholder={t('visibleNamePlaceholder')}
           placeholderTextColor="#6B7280"
         />
 
-        <Text style={styles.fieldLabel}>
-          Alias opcional (máx. 15 caracteres alfanuméricos, sin espacios)
-        </Text>
+        <Text style={styles.fieldLabel}>{t('aliasLabel')}</Text>
         <TextInput
           style={styles.input}
           value={alias}
           onChangeText={(val) => setAlias(val.replace(/[^A-Za-z0-9]/g, '').slice(0, 15))}
-          placeholder="Ej: DiegoV26"
+          placeholder={t('aliasPlaceholder')}
           placeholderTextColor="#6B7280"
           autoCapitalize="none"
           maxLength={15}
         />
 
-        <Text style={styles.fieldLabel}>URL de foto de perfil (previsualización)</Text>
+        <Text style={styles.fieldLabel}>{t('avatarUrlLabel')}</Text>
         <TextInput
           style={styles.input}
           value={fotoUrl}
@@ -461,7 +465,7 @@ export default function ProfileScreen({ navigation }) {
               style={styles.presetBtn}
               onPress={() => setFotoUrl(presetUrl)}
             >
-              <Text style={styles.presetBtnText}>Foto {idx + 1}</Text>
+              <Text style={styles.presetBtnText}>{t('photoN', { n: idx + 1 })}</Text>
             </TouchableOpacity>
           ))}
           {fotoUrl ? (
@@ -469,14 +473,12 @@ export default function ProfileScreen({ navigation }) {
               style={styles.presetBtn}
               onPress={() => setFotoUrl('')}
             >
-              <Text style={styles.presetBtnText}>Quitar foto</Text>
+              <Text style={styles.presetBtnText}>{t('removePhoto')}</Text>
             </TouchableOpacity>
           ) : null}
         </View>
 
-        <Text style={styles.fieldLabel}>
-          Nuevo correo electrónico (requiere verificación)
-        </Text>
+        <Text style={styles.fieldLabel}>{t('newEmailLabel')}</Text>
         <TextInput
           style={styles.input}
           value={nuevoCorreo}
@@ -490,13 +492,13 @@ export default function ProfileScreen({ navigation }) {
         {correoPendiente ? (
           <View style={styles.verifyBox}>
             <Text style={styles.verifyTitle}>
-              Pendiente de verificar: {correoPendiente}
+              {t('pendingVerify', { email: correoPendiente })}
             </Text>
             <TextInput
               style={styles.input}
               value={codigoCorreo}
               onChangeText={setCodigoCorreo}
-              placeholder="Código de 6 dígitos"
+              placeholder={t('code6DigitsPlaceholder')}
               placeholderTextColor="#6B7280"
               keyboardType="number-pad"
             />
@@ -505,13 +507,13 @@ export default function ProfileScreen({ navigation }) {
               onPress={handleVerifyEmail}
               disabled={savingProfile}
             >
-              <Text style={styles.saveButtonText}>Confirmar nuevo correo</Text>
+              <Text style={styles.saveButtonText}>{t('confirmNewEmail')}</Text>
             </TouchableOpacity>
           </View>
         ) : null}
 
         {hasDirtyChanges ? (
-          <Text style={styles.dirtyText}>Tienes cambios pendientes por guardar.</Text>
+          <Text style={styles.dirtyText}>{t('dirtyChangesWarning')}</Text>
         ) : null}
 
         <TouchableOpacity
@@ -522,19 +524,17 @@ export default function ProfileScreen({ navigation }) {
           {savingProfile ? (
             <ActivityIndicator color={activeColors.text} />
           ) : (
-            <Text style={styles.saveButtonText}>Guardar perfil</Text>
+            <Text style={styles.saveButtonText}>{t('saveProfile')}</Text>
           )}
         </TouchableOpacity>
       </View>
 
       <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Paraderos favoritos</Text>
+        <Text style={styles.sectionTitle}>{t('favoriteStops')}</Text>
         {loadingFavorites ? (
           <ActivityIndicator size="small" color={activeColors.text} />
         ) : favorites.length === 0 ? (
-          <Text style={styles.subLabel}>
-            No tienes paraderos favoritos guardados.
-          </Text>
+          <Text style={styles.subLabel}>{t('noFavoriteStops')}</Text>
         ) : (
           favorites.map((fav) => {
             const stop = fav.paradero || {};
@@ -544,14 +544,14 @@ export default function ProfileScreen({ navigation }) {
                 <View style={styles.favInfo}>
                   <Text style={styles.favTitle}>
                     {stop.codigo ? `${stop.codigo} · ` : ''}
-                    {stop.nombre || `Paradero #${idStop}`}
+                    {stop.nombre || t('stopFallback', { id: idStop })}
                   </Text>
                 </View>
                 <TouchableOpacity
                   style={styles.removeFavBtn}
                   onPress={() => handleRemoveFavorite(idStop)}
                 >
-                  <Text style={styles.removeFavText}>Quitar</Text>
+                  <Text style={styles.removeFavText}>{t('remove')}</Text>
                 </TouchableOpacity>
               </View>
             );
@@ -560,30 +560,27 @@ export default function ProfileScreen({ navigation }) {
       </View>
 
       <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Cambiar contraseña</Text>
+        <Text style={styles.sectionTitle}>{t('changePassword')}</Text>
 
-        <Text style={styles.hintText}>
-          Recomendaciones: entre 8 y 15 caracteres, distinta a la actual, con
-          letras mayúsculas y minúsculas, números y un símbolo.
-        </Text>
+        <Text style={styles.hintText}>{t('passwordHint')}</Text>
 
-        <Text style={styles.fieldLabel}>Contraseña actual</Text>
+        <Text style={styles.fieldLabel}>{t('currentPassword')}</Text>
         <TextInput
           style={styles.input}
           value={currentPassword}
           onChangeText={setCurrentPassword}
-          placeholder="Ingresa tu contraseña actual"
+          placeholder={t('currentPasswordPlaceholder')}
           placeholderTextColor="#6B7280"
           secureTextEntry
           autoCapitalize="none"
         />
 
-        <Text style={styles.fieldLabel}>Nueva contraseña</Text>
+        <Text style={styles.fieldLabel}>{t('newPassword')}</Text>
         <TextInput
           style={styles.input}
           value={newPassword}
           onChangeText={setNewPassword}
-          placeholder="Ingresa la nueva contraseña"
+          placeholder={t('newPasswordPlaceholder')}
           placeholderTextColor="#6B7280"
           secureTextEntry
           autoCapitalize="none"
@@ -591,7 +588,7 @@ export default function ProfileScreen({ navigation }) {
 
         <View style={styles.strengthRow}>
           <Text style={styles.strengthText}>
-            Fuerza: {strength.label}
+            {t('strengthLabel', { label: strength.label })}
           </Text>
           <View style={styles.strengthTrack}>
             <View
@@ -606,12 +603,12 @@ export default function ProfileScreen({ navigation }) {
           </View>
         </View>
 
-        <Text style={styles.fieldLabel}>Confirmar nueva contraseña</Text>
+        <Text style={styles.fieldLabel}>{t('confirmNewPassword')}</Text>
         <TextInput
           style={styles.input}
           value={confirmPassword}
           onChangeText={setConfirmPassword}
-          placeholder="Confirma la nueva contraseña"
+          placeholder={t('confirmNewPasswordPlaceholder')}
           placeholderTextColor="#6B7280"
           secureTextEntry
           autoCapitalize="none"
@@ -636,48 +633,42 @@ export default function ProfileScreen({ navigation }) {
           {savingPassword ? (
             <ActivityIndicator color={activeColors.text} />
           ) : (
-            <Text style={styles.saveButtonText}>
-              Actualizar contraseña
-            </Text>
+            <Text style={styles.saveButtonText}>{t('updatePassword')}</Text>
           )}
         </TouchableOpacity>
       </View>
 
       {/* ACC-06 - Preferencias de cuenta */}
       <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Preferencias de cuenta</Text>
+        <Text style={styles.sectionTitle}>{t('accountPreferences')}</Text>
 
-        <Text style={styles.fieldLabel}>Idioma</Text>
-        <Text style={styles.hintText}>
-          Selecciona el idioma de la interfaz de VoyBus.
-        </Text>
+        <Text style={styles.fieldLabel}>{t('language')}</Text>
+        <Text style={styles.hintText}>{t('languageHint')}</Text>
         <View style={styles.presetRow}>
           {[
-            { id: 'es', label: 'Español' },
-            { id: 'en', label: 'English' },
-          ].map((lang) => (
+            { id: 'es', label: t('spanish') },
+            { id: 'en', label: t('english') },
+          ].map((langOption) => (
             <TouchableOpacity
-              key={lang.id}
+              key={langOption.id}
               style={[
                 styles.presetBtn,
-                preferences.idioma === lang.id && styles.selectedChip,
+                preferences.idioma === langOption.id && styles.selectedChip,
               ]}
-              onPress={() => updatePreferences({ idioma: lang.id })}
+              onPress={() => updatePreferences({ idioma: langOption.id })}
             >
-              <Text style={styles.presetBtnText}>{lang.label}</Text>
+              <Text style={styles.presetBtnText}>{langOption.label}</Text>
             </TouchableOpacity>
           ))}
         </View>
 
-        <Text style={styles.fieldLabel}>Tema visual</Text>
-        <Text style={styles.hintText}>
-          Cambia al instante entre claro, oscuro o automático según el sistema.
-        </Text>
+        <Text style={styles.fieldLabel}>{t('visualTheme')}</Text>
+        <Text style={styles.hintText}>{t('themeHint')}</Text>
         <View style={styles.presetRow}>
           {[
-            { id: 'claro', label: 'Claro' },
-            { id: 'oscuro', label: 'Oscuro' },
-            { id: 'automatico', label: 'Automático' },
+            { id: 'claro', label: t('themeLight') },
+            { id: 'oscuro', label: t('themeDark') },
+            { id: 'automatico', label: t('themeAuto') },
           ].map((th) => (
             <TouchableOpacity
               key={th.id}
@@ -692,31 +683,29 @@ export default function ProfileScreen({ navigation }) {
           ))}
         </View>
 
-        <Text style={styles.fieldLabel}>Notificaciones por tipo</Text>
-        <Text style={styles.hintText}>
-          Elige qué avisos deseas recibir. Si tu teléfono bloquea notificaciones, ábrelas en Ajustes del dispositivo.
-        </Text>
+        <Text style={styles.fieldLabel}>{t('notificationsByType')}</Text>
+        <Text style={styles.hintText}>{t('notificationsByTypeHint')}</Text>
 
         {[
           {
             key: 'viaje',
-            title: 'Estado del viaje',
-            desc: 'Avisos de próxima parada o fin anticipado del viaje.',
+            title: t('notifTripTitle'),
+            desc: t('notifTripDesc'),
           },
           {
             key: 'paradas',
-            title: 'Solicitudes de parada',
-            desc: 'Confirmación y seguimiento de tu aviso de bajada.',
+            title: t('notifStopsTitle'),
+            desc: t('notifStopsDesc'),
           },
           {
             key: 'incidencias',
-            title: 'Incidencias del recorrido',
-            desc: 'Alertas si ocurre un desvío o retraso en tu ruta.',
+            title: t('notifIncidentsTitle'),
+            desc: t('notifIncidentsDesc'),
           },
           {
             key: 'favoritos',
-            title: 'Líneas y paraderos favoritos',
-            desc: 'Suspensiones o novedades en tus accesos guardados.',
+            title: t('notifFavoritesTitle'),
+            desc: t('notifFavoritesDesc'),
           },
         ].map((item) => (
           <View key={item.key} style={styles.prefSwitchRow}>
@@ -742,22 +731,16 @@ export default function ProfileScreen({ navigation }) {
           style={styles.presetBtn}
           onPress={() => Linking.openSettings()}
         >
-          <Text style={styles.presetBtnText}>
-            Abrir configuración de notificaciones del teléfono
-          </Text>
+          <Text style={styles.presetBtnText}>{t('openPhoneNotifSettings')}</Text>
         </TouchableOpacity>
 
-        <Text style={[styles.fieldLabel, { marginTop: 12 }]}>Privacidad</Text>
-        <Text style={styles.hintText}>
-          Por seguridad, tu actividad permanece privada a menos que decidas compartirla.
-        </Text>
+        <Text style={[styles.fieldLabel, { marginTop: 12 }]}>{t('privacy')}</Text>
+        <Text style={styles.hintText}>{t('privacyHint')}</Text>
 
         <View style={styles.prefSwitchRow}>
           <View style={styles.prefTextCol}>
-            <Text style={styles.favTitle}>Compartir actividad reciente</Text>
-            <Text style={styles.prefDesc}>
-              Desactivado por defecto: no comparte tu historial de viajes.
-            </Text>
+            <Text style={styles.favTitle}>{t('shareActivityTitle')}</Text>
+            <Text style={styles.prefDesc}>{t('shareActivityDesc')}</Text>
           </View>
           <Switch
             value={Boolean(preferences.privacidad.compartir_actividad)}
@@ -777,14 +760,14 @@ export default function ProfileScreen({ navigation }) {
         style={[styles.saveButton, { marginBottom: 14 }]}
         onPress={() => navigation.navigate('History')}
       >
-        <Text style={styles.saveButtonText}>Ver historial personal</Text>
+        <Text style={styles.saveButtonText}>{t('viewPersonalHistory')}</Text>
       </TouchableOpacity>
 
       <TouchableOpacity
         style={styles.logoutButton}
         onPress={handleLogout}
       >
-        <Text style={styles.logoutButtonText}>Cerrar sesión</Text>
+        <Text style={styles.logoutButtonText}>{t('logout')}</Text>
       </TouchableOpacity>
     </ScrollView>
   );

@@ -1,5 +1,5 @@
 import React, {
-  useEffect,
+  useCallback,
   useMemo,
   useState,
 } from 'react';
@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useFocusEffect } from '@react-navigation/native';
 
 import MapView, {
   Marker,
@@ -53,12 +54,7 @@ export default function StopDetailScreen({
   const [updatingFavorite, setUpdatingFavorite] =
     useState(false);
 
-  useEffect(() => {
-    loadStop();
-    loadSession();
-  }, [idParadero]);
-
-  const loadStop = async () => {
+  const loadStop = useCallback(async () => {
     try {
       setLoading(true);
       setError('');
@@ -79,9 +75,35 @@ export default function StopDetailScreen({
     } finally {
       setLoading(false);
     }
-  };
+  }, [idParadero]);
 
-  const loadSession = async () => {
+  const checkFavorite = useCallback(
+    async (currentToken) => {
+      try {
+        setCheckingFavorite(true);
+
+        const response = await api.get(
+          `/red/favorites/${idParadero}`,
+          {
+            headers: {
+              Authorization: `Bearer ${currentToken}`,
+            },
+          }
+        );
+
+        setFavorito(
+          response.data?.data?.favorito === true
+        );
+      } catch (error) {
+        setFavorito(false);
+      } finally {
+        setCheckingFavorite(false);
+      }
+    },
+    [idParadero]
+  );
+
+  const loadSession = useCallback(async () => {
     try {
       const storedToken =
         await AsyncStorage.getItem(
@@ -91,9 +113,7 @@ export default function StopDetailScreen({
       setToken(storedToken);
 
       if (storedToken) {
-        await checkFavorite(
-          storedToken
-        );
+        await checkFavorite(storedToken);
       } else {
         setFavorito(false);
       }
@@ -101,34 +121,14 @@ export default function StopDetailScreen({
       setToken(null);
       setFavorito(false);
     }
-  };
+  }, [checkFavorite]);
 
-  const checkFavorite = async (
-    currentToken
-  ) => {
-    try {
-      setCheckingFavorite(true);
-
-      const response = await api.get(
-        `/red/favorites/${idParadero}`,
-        {
-          headers: {
-            Authorization:
-              `Bearer ${currentToken}`,
-          },
-        }
-      );
-
-      setFavorito(
-        response.data?.data?.favorito ===
-          true
-      );
-    } catch (error) {
-      setFavorito(false);
-    } finally {
-      setCheckingFavorite(false);
-    }
-  };
+  useFocusEffect(
+    useCallback(() => {
+      loadStop();
+      loadSession();
+    }, [loadStop, loadSession])
+  );
 
   const toggleFavorite = async () => {
     if (!token) {

@@ -1,4 +1,3 @@
-
 import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
@@ -253,7 +252,7 @@ export default function NotificationsScreen({ navigation }) {
               { color: activeColors.text },
             ]}
           >
-            {unreadCount} sin leer ·{' '}
+            {unreadCount > 0 ? `● ${unreadCount} sin leer` : '0 sin leer'} ·{' '}
             {notifications.length} registradas
           </Text>
         </View>
@@ -359,7 +358,7 @@ export default function NotificationsScreen({ navigation }) {
                   ]}
                 >
                   <Text style={styles.unreadText}>
-                    Nuevo
+                    ● Nuevo
                   </Text>
                 </View>
               )}

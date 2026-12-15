@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -10,13 +10,18 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from '../services/api';
-import { COLORS } from '../theme/colors';
+import { usePreferences } from '../context/PreferencesContext';
 
 export default function PassengerScreen() {
+  const { activeColors, t } = usePreferences();
+  const styles = useMemo(() => createStyles(activeColors), [activeColors]);
+
   const [codigoVehiculo, setCodigoVehiculo] = useState('BUS-101');
   const [idVinculacion, setIdVinculacion] = useState(null);
+  const [vinculoActual, setVinculoActual] = useState(null);
   const [idParadero, setIdParadero] = useState('1');
   const [tracking, setTracking] = useState(null);
+  const [unlinking, setUnlinking] = useState(false);
 
   const getCurrentUserId = async () => {
     try {
@@ -31,17 +36,79 @@ export default function PassengerScreen() {
     return 1;
   };
 
-  const fetchStopStatus = async (linkId = idVinculacion) => {
-    if (!linkId) return;
-    try {
-      const response = await api.get(`/passenger/stop-status/${linkId}`);
-      if (response.data?.success) {
-        setTracking(response.data.data);
+  const clearActiveLink = useCallback(() => {
+    setIdVinculacion(null);
+    setVinculoActual(null);
+    setTracking(null);
+  }, []);
+
+  const fetchStopStatus = useCallback(
+    async (linkId = idVinculacion) => {
+      if (!linkId) return;
+      try {
+        const response = await api.get(`/passenger/stop-status/${linkId}`);
+        if (response.data?.success) {
+          const data = response.data.data;
+          const tripStatus = String(
+            data?.estado_viaje ?? data?.viaje?.estado ?? ''
+          ).toLowerCase();
+
+          if (tripStatus === 'finalizado' || data?.vinculacion_activa === false) {
+            clearActiveLink();
+            Alert.alert(
+              'Viaje finalizado',
+              'El viaje ha finalizado y tu vinculación se cerró automáticamente.'
+            );
+            return;
+          }
+
+          if (data?.codigo_vehiculo) {
+            setVinculoActual((prev) => ({
+              ...(prev || {}),
+              id_vinculacion: linkId,
+              codigo_vehiculo: data.codigo_vehiculo,
+            }));
+          }
+
+          setTracking(data);
+        }
+      } catch (error) {
+        // Mantiene el último estado conocido si hay corte temporal
       }
-    } catch (error) {
-      // Mantiene el último estado conocido si hay corte temporal
-    }
-  };
+    },
+    [idVinculacion, clearActiveLink]
+  );
+
+  // Recupera vinculación activa si ya existía en el servidor
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const idUsuario = await getCurrentUserId();
+        const res = await api.get('/passenger/active-link', {
+          params: { id_usuario: idUsuario },
+        });
+        const active = res.data?.data;
+        if (mounted && active?.id_vinculacion) {
+          setIdVinculacion(active.id_vinculacion);
+          setVinculoActual({
+            id_vinculacion: active.id_vinculacion,
+            codigo_vehiculo: active.codigo_vehiculo,
+            id_viaje: active.id_viaje,
+          });
+          if (active.codigo_vehiculo) {
+            setCodigoVehiculo(active.codigo_vehiculo);
+          }
+          await fetchStopStatus(active.id_vinculacion);
+        }
+      } catch (_e) {
+        // Sin vinculación activa previa
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [fetchStopStatus]);
 
   useEffect(() => {
     if (!idVinculacion) return;
@@ -49,31 +116,79 @@ export default function PassengerScreen() {
 
     const interval = setInterval(() => {
       fetchStopStatus(idVinculacion);
-    }, 5000);
+    }, 3500);
 
     return () => clearInterval(interval);
-  }, [idVinculacion]);
+  }, [idVinculacion, fetchStopStatus]);
 
   const handleLink = async () => {
+    const codigoLimpio = codigoVehiculo.trim().toUpperCase();
+    if (!codigoLimpio) {
+      Alert.alert('Atención', 'Ingresa un código de vehículo válido.');
+      return;
+    }
+
+    if (idVinculacion) {
+      const busActualLabel =
+        vinculoActual?.codigo_vehiculo || 'el vehículo actual';
+      Alert.alert(
+        'Vinculación activa',
+        `Ya estás vinculado a ${busActualLabel}. Usa "Desvincularse del Viaje" para elegir otro vehículo.`
+      );
+      return;
+    }
+
     try {
       const idUsuario = await getCurrentUserId();
       const response = await api.post('/passenger/link', {
-        codigo_vehiculo: codigoVehiculo,
+        codigo_vehiculo: codigoLimpio,
         id_usuario: idUsuario,
         metodo_vinculacion: 'QR',
       });
-      if (response.data.success) {
-        const newLinkId = response.data.data.id_vinculacion;
+
+      if (response.data?.success) {
+        const linkData = response.data.data || {};
+        const newLinkId = linkData.id_vinculacion;
         setIdVinculacion(newLinkId);
+        setVinculoActual({
+          id_vinculacion: newLinkId,
+          codigo_vehiculo: linkData.codigo_vehiculo || codigoLimpio,
+          id_viaje: linkData.id_viaje ?? null,
+        });
         setTracking(null);
         await fetchStopStatus(newLinkId);
-        Alert.alert('Vinculación exitosa', 'Ya estás vinculado al vehículo.');
+        Alert.alert(
+          'Vinculación exitosa',
+          `Te vinculaste a ${linkData.codigo_vehiculo || codigoLimpio}.`
+        );
       }
     } catch (error) {
       Alert.alert(
         'Error',
-        error.response?.data?.error || 'No se pudo vincular al vehículo'
+        error.response?.data?.error ||
+          error.response?.data?.message ||
+          'No se pudo vincular al vehículo.'
       );
+    }
+  };
+
+  const handleUnlink = async () => {
+    if (!idVinculacion) return;
+    try {
+      setUnlinking(true);
+      try {
+        await api.post(`/passenger/unlink/${idVinculacion}`);
+      } catch (_e) {
+        try {
+          await api.delete(`/passenger/link/${idVinculacion}`);
+        } catch (__e) {
+          // Libera el estado local si el endpoint no responde
+        }
+      }
+      clearActiveLink();
+      Alert.alert('Desvinculado', 'Finalizaste tu vinculación al viaje.');
+    } finally {
+      setUnlinking(false);
     }
   };
 
@@ -82,12 +197,19 @@ export default function PassengerScreen() {
       Alert.alert('Atención', 'Primero debes vincularte a un vehículo.');
       return;
     }
+
+    const paraderoNum = Number(idParadero);
+    if (!Number.isInteger(paraderoNum) || paraderoNum <= 0) {
+      Alert.alert('Atención', 'Ingresa un ID de paradero válido.');
+      return;
+    }
+
     try {
       const response = await api.post('/passenger/request-stop', {
         id_vinculacion: idVinculacion,
-        id_paradero: Number(idParadero),
+        id_paradero: paraderoNum,
       });
-      if (response.data.success) {
+      if (response.data?.success) {
         await fetchStopStatus(idVinculacion);
         Alert.alert(
           'Solicitud enviada',
@@ -97,7 +219,9 @@ export default function PassengerScreen() {
     } catch (error) {
       Alert.alert(
         'Error',
-        error.response?.data?.error || 'No se pudo solicitar la parada'
+        error.response?.data?.error ||
+          error.response?.data?.message ||
+          'No se pudo solicitar la parada.'
       );
     }
   };
@@ -111,7 +235,7 @@ export default function PassengerScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.title}>VoyBus - Módulo Pasajero</Text>
+      <Text style={styles.title}>{t('passengerModule')}</Text>
 
       <View style={styles.card}>
         <Text style={styles.label}>1. Código del Vehículo:</Text>
@@ -119,11 +243,35 @@ export default function PassengerScreen() {
           style={styles.input}
           value={codigoVehiculo}
           onChangeText={setCodigoVehiculo}
+          editable={!idVinculacion}
+          autoCapitalize="characters"
           placeholderTextColor="#888"
         />
-        <TouchableOpacity style={styles.button} onPress={handleLink}>
-          <Text style={styles.buttonText}>Vincularse al Bus</Text>
-        </TouchableOpacity>
+
+        {!idVinculacion ? (
+          <TouchableOpacity style={styles.button} onPress={handleLink}>
+            <Text style={styles.buttonText}>Vincularse al Bus</Text>
+          </TouchableOpacity>
+        ) : (
+          <>
+            <Text style={styles.infoText}>
+              Vinculado actualmente a:{' '}
+              <Text style={styles.boldText}>
+                {vinculoActual?.codigo_vehiculo || codigoVehiculo}
+              </Text>{' '}
+              (Vínculo #{idVinculacion})
+            </Text>
+            <TouchableOpacity
+              style={[styles.button, styles.unlinkButton]}
+              onPress={handleUnlink}
+              disabled={unlinking}
+            >
+              <Text style={styles.unlinkButtonText}>
+                {unlinking ? 'Desvinculando...' : 'Desvincularse del Viaje'}
+              </Text>
+            </TouchableOpacity>
+          </>
+        )}
       </View>
 
       {idVinculacion && (
@@ -207,116 +355,126 @@ export default function PassengerScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flexGrow: 1,
-    padding: 20,
-    justifyContent: 'center',
-    backgroundColor: COLORS.background,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    marginBottom: 24,
-    textAlign: 'center',
-    color: COLORS.text,
-  },
-  card: {
-    backgroundColor: COLORS.surface,
-    padding: 20,
-    borderRadius: 12,
-    marginBottom: 16,
-    borderColor: COLORS.border,
-    borderWidth: 1,
-    elevation: 2,
-  },
-  activeCard: {
-    borderColor: COLORS.primary,
-    borderWidth: 2,
-  },
-  label: {
-    fontSize: 15,
-    marginBottom: 8,
-    color: COLORS.text,
-    fontWeight: '600',
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 12,
-    borderRadius: 8,
-    marginBottom: 14,
-    backgroundColor: COLORS.background,
-    color: COLORS.text,
-  },
-  button: {
-    backgroundColor: COLORS.primary,
-    padding: 14,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  buttonText: {
-    color: COLORS.text,
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  stopButton: {
-    backgroundColor: COLORS.accentStop,
-  },
-  stopButtonText: {
-    color: COLORS.background,
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  trackingHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  refreshBtn: {
-    backgroundColor: COLORS.primary,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 6,
-  },
-  refreshBtnText: {
-    color: COLORS.text,
-    fontSize: 12,
-    fontWeight: 'bold',
-  },
-  infoText: {
-    fontSize: 14,
-    color: COLORS.text,
-    marginBottom: 6,
-  },
-  boldText: {
-    fontWeight: 'bold',
-  },
-  reasonText: {
-    fontSize: 13,
-    color: COLORS.text,
-    fontWeight: '600',
-    marginTop: 4,
-    marginBottom: 6,
-  },
-  hintText: {
-    fontSize: 12,
-    color: COLORS.text,
-    opacity: 0.8,
-    marginTop: 4,
-  },
-  warningBox: {
-    backgroundColor: '#FEF3C7',
-    borderColor: '#D97706',
-    borderWidth: 1,
-    borderRadius: 8,
-    padding: 10,
-    marginBottom: 10,
-  },
-  warningText: {
-    color: '#92400E',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-});
+const createStyles = (palette) =>
+  StyleSheet.create({
+    container: {
+      flexGrow: 1,
+      padding: 20,
+      justifyContent: 'center',
+      backgroundColor: palette.background,
+    },
+    title: {
+      fontSize: 24,
+      fontWeight: 'bold',
+      marginBottom: 24,
+      textAlign: 'center',
+      color: palette.text,
+    },
+    card: {
+      backgroundColor: palette.surface,
+      padding: 20,
+      borderRadius: 12,
+      marginBottom: 16,
+      borderColor: palette.border,
+      borderWidth: 1,
+      elevation: 2,
+    },
+    activeCard: {
+      borderColor: palette.primary,
+      borderWidth: 2,
+    },
+    label: {
+      fontSize: 15,
+      marginBottom: 8,
+      color: palette.text,
+      fontWeight: '600',
+    },
+    input: {
+      borderWidth: 1,
+      borderColor: palette.border,
+      padding: 12,
+      borderRadius: 8,
+      marginBottom: 14,
+      backgroundColor: palette.background,
+      color: palette.text,
+    },
+    button: {
+      backgroundColor: palette.primary,
+      padding: 14,
+      borderRadius: 8,
+      alignItems: 'center',
+    },
+    buttonText: {
+      color: palette.text,
+      fontSize: 16,
+      fontWeight: 'bold',
+    },
+    unlinkButton: {
+      backgroundColor: '#D90429',
+      marginTop: 6,
+    },
+    unlinkButtonText: {
+      color: '#FFFFFF',
+      fontSize: 15,
+      fontWeight: 'bold',
+    },
+    stopButton: {
+      backgroundColor: palette.accentStop || palette.primary,
+    },
+    stopButtonText: {
+      color: palette.background,
+      fontSize: 16,
+      fontWeight: 'bold',
+    },
+    trackingHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 8,
+    },
+    refreshBtn: {
+      backgroundColor: palette.primary,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 6,
+    },
+    refreshBtnText: {
+      color: palette.text,
+      fontSize: 12,
+      fontWeight: 'bold',
+    },
+    infoText: {
+      fontSize: 14,
+      color: palette.text,
+      marginBottom: 6,
+    },
+    boldText: {
+      fontWeight: 'bold',
+    },
+    reasonText: {
+      fontSize: 13,
+      color: palette.text,
+      fontWeight: '600',
+      marginTop: 4,
+      marginBottom: 6,
+    },
+    hintText: {
+      fontSize: 12,
+      color: palette.text,
+      opacity: 0.8,
+      marginTop: 4,
+    },
+    warningBox: {
+      backgroundColor: '#FEF3C7',
+      borderColor: '#D97706',
+      borderWidth: 1,
+      borderRadius: 8,
+      padding: 10,
+      marginBottom: 10,
+    },
+    warningText: {
+      color: '#92400E',
+      fontSize: 12,
+      fontWeight: '600',
+    },
+  });
